@@ -1,0 +1,18 @@
+# LF everywhere, on every OS, regardless of core.autocrlf
+* text=auto eol=lf
+
+# Windows scripts need CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# binary files: never touch line endings, never diff as text
+*.xlsx binary
+*.xls  binary
+*.ods  binary
+*.zip  binary
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.ico  binary
+*.woff binary
+*.woff2 binary
