@@ -3,6 +3,7 @@ import { createClient, RequestError, type Progress, type WorkerLike } from './cl
 import { createDispatcher, type Handlers } from './dispatcher.ts';
 import { createHandlers } from './handlers.ts';
 import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
+import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
 import type { ClientMessage, DeltasticRequests, RequestSpec } from './protocol.ts';
 
 /** A worker stand-in that runs the real dispatcher in the same thread, with asynchronous delivery both ways. */
@@ -65,7 +66,9 @@ describe('client', () => {
     const result = await client.request('compare', {
       a: new Blob(['a\nb\nc\n']),
       b: new Blob(['a\nB\nc\n']),
+      names: { a: 'a.txt', b: 'b.txt' },
       options,
+      reformat: DEFAULT_REFORMAT_SETTINGS,
     });
     expect(result).toMatchObject({ kind: 'text', summary: { stats: { modified: 1, changes: 1 } } });
 

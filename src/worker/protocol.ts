@@ -7,6 +7,7 @@ import type { TextDiffOptions, TextSummary } from '../core/diff/text/compare.ts'
 import type { ChangeEntry, ChangeFilter, ChangeKind } from '../core/diff/text/changes.ts';
 import type { Row, RowLine, ViewMode } from '../core/diff/text/layout.ts';
 import type { SearchHit } from '../core/diff/text/search.ts';
+import type { ReformatInfo, ReformatSettings } from '../core/reformat/prepare.ts';
 
 /** What one request type takes and returns. */
 export interface RequestSpec {
@@ -15,7 +16,7 @@ export interface RequestSpec {
 }
 
 export type CompareResult =
-  | { kind: 'text'; summary: TextSummary }
+  | { kind: 'text'; summary: TextSummary; reformat: ReformatInfo }
   /** not compared as text: a binary file, or above the hard size limit - only byte by byte */
   | { kind: 'bytes'; reason: 'binary' | 'too-large'; bytes: BytesComparison };
 
@@ -42,7 +43,13 @@ export type LocatedHit = SearchHit & { row: number; folded: number | null };
  * `layoutId` fail with `superseded` once a newer layout exists.
  */
 export type DeltasticRequests = {
-  compare: { params: { a: Blob; b: Blob; options: TextDiffOptions }; result: CompareResult };
+  /** `names`: the file names, for format detection by extension */
+  compare: {
+    params: { a: Blob; b: Blob; names: { a: string; b: string }; options: TextDiffOptions; reformat: ReformatSettings };
+    result: CompareResult;
+  };
+  /** a side's text as compared - reformatted, if it was - for "Download formatted" */
+  formatted: { params: { side: 'a' | 'b' }; result: Blob };
   /** `context: null` shows all lines */
   layout: { params: { mode: ViewMode; context: number | null; expanded: number[] }; result: LayoutInfo };
   rows: { params: { layoutId: number; from: number; count: number }; result: { from: number; rows: Row[] } };

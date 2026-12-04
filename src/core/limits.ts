@@ -10,4 +10,6 @@ const MiB = 1024 * 1024;
 
 export const LIMITS = {
   text: { softBytes: 25 * MiB, hardBytes: 150 * MiB },
+  /** canonical JSON / XML holds the whole document as a tree (pretty-printing streams and has no limit) */
+  reformat: { canonicalBytes: 25 * MiB },
 } as const;

@@ -1,5 +1,5 @@
 import type { TaskContext } from '../../model/task.ts';
-import { EOL, LineSplitter, type EolCode } from './lines.ts';
+import { EOL, LineSplitter, type EolCode, type TextSink } from './lines.ts';
 
 export type TextEncoding = 'utf-8' | 'utf-16le' | 'utf-16be' | 'windows-1252';
 
@@ -13,10 +13,11 @@ export interface TextFile {
   sizeBytes: number;
 }
 
-export type ReadResult = { kind: 'text'; file: TextFile } | { kind: 'binary'; sizeBytes: number };
+/** `notes`: what a formatter reports (e.g. dropped comments), empty for plain text. */
+export type ReadResult = { kind: 'text'; file: TextFile; notes: string[] } | { kind: 'binary'; sizeBytes: number };
 
 /** How much of the start of a file is inspected for a byte order mark and NUL bytes. */
-const SNIFF_BYTES = 8192;
+export const SNIFF_BYTES = 8192;
 
 interface Sniffed {
   /** set by a byte order mark; `null` = no BOM, try UTF-8 and fall back to windows-1252 */
@@ -41,29 +42,35 @@ export function sniff(head: Uint8Array): Sniffed {
 /**
  * Reads a file as text in chunks: the encoding comes from a byte order mark, else UTF-8 is tried (strictly) and
  * windows-1252 is the fallback. Files with NUL bytes near the start count as binary and are not decoded.
+ *
+ * The decoded text goes into a fresh sink from `createSink` (once more if the UTF-8 attempt fails): the
+ * `LineSplitter` by default, or a formatter, which returns reformatted lines instead.
  */
 export async function readText(
   blob: Blob,
   ctx: TaskContext,
   phase: string,
   chunkSize: number = 1 << 20,
+  createSink: () => TextSink = () => new LineSplitter(),
 ): Promise<ReadResult> {
   const head = new Uint8Array(await blob.slice(0, SNIFF_BYTES).arrayBuffer());
   const sniffed = sniff(head);
   if (sniffed.binary) {
     return { kind: 'binary', sizeBytes: blob.size };
   }
+  const read = (encoding: TextEncoding, bom: boolean, fatal: boolean) =>
+    decode(blob, encoding, bom, fatal, ctx, phase, chunkSize, createSink());
   if (sniffed.encoding) {
-    return { kind: 'text', file: await decode(blob, sniffed.encoding, true, false, ctx, phase, chunkSize) };
+    return { kind: 'text', ...(await read(sniffed.encoding, true, false)) };
   }
   try {
-    return { kind: 'text', file: await decode(blob, 'utf-8', false, true, ctx, phase, chunkSize) };
+    return { kind: 'text', ...(await read('utf-8', false, true)) };
   } catch (error) {
     // TextDecoder throws a TypeError on invalid UTF-8 in fatal mode; everything else (e.g. cancel) passes on
     if (!(error instanceof TypeError)) {
       throw error;
     }
-    return { kind: 'text', file: await decode(blob, 'windows-1252', false, false, ctx, phase, chunkSize) };
+    return { kind: 'text', ...(await read('windows-1252', false, false)) };
   }
 }
 
@@ -75,10 +82,10 @@ async function decode(
   ctx: TaskContext,
   phase: string,
   chunkSize: number,
-): Promise<TextFile> {
+  splitter: TextSink,
+): Promise<{ file: TextFile; notes: string[] }> {
   // ignoreBOM: false = the decoder removes a BOM itself
   const decoder = new TextDecoder(encoding, { fatal, ignoreBOM: false });
-  const splitter = new LineSplitter();
   const size = blob.size;
   ctx.progress(phase, 0, size);
   for (let offset = 0; offset < size; offset += chunkSize) {
@@ -89,8 +96,8 @@ async function decode(
     await ctx.checkpoint();
   }
   splitter.push(decoder.decode());
-  const { lines, eols } = splitter.end();
-  return { encoding, bom, lines, eols, sizeBytes: size };
+  const { lines, eols, notes = [] } = splitter.end();
+  return { file: { encoding, bom, lines, eols, sizeBytes: size }, notes };
 }
 
 /** The dominant line ending of a file (`none` for files without line breaks, `mixed` if no style has > 90 %). */

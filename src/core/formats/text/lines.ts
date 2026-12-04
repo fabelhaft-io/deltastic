@@ -4,11 +4,24 @@ export type EolCode = (typeof EOL)[keyof typeof EOL];
 
 export const EOL_NAMES: Record<EolCode, string> = { 0: 'none', 1: 'LF', 2: 'CRLF', 3: 'CR' };
 
+/** What a `TextSink` produces: the lines, their line endings and, from a formatter, notes for the user. */
+export interface SinkResult {
+  lines: string[];
+  eols: Uint8Array;
+  notes?: string[];
+}
+
+/** Receives decoded text chunk by chunk and turns it into lines: the `LineSplitter`, or a formatter (Reformat). */
+export interface TextSink {
+  push(chunk: string): void;
+  end(): SinkResult;
+}
+
 /**
  * Splits text into lines as it arrives in chunks: `\n`, `\r\n` and `\r` end a line, a `\r\n` split across two
  * chunks is recognized. Only the new chunk is scanned, so a single very long line costs O(n), not O(n²).
  */
-export class LineSplitter {
+export class LineSplitter implements TextSink {
   private readonly lines: string[] = [];
   private readonly eols: number[] = [];
   /** pieces of the current, unfinished line */
@@ -57,7 +70,7 @@ export class LineSplitter {
   }
 
   /** Finishes the last line and returns all lines with their line endings. */
-  end(): { lines: string[]; eols: Uint8Array } {
+  end(): SinkResult {
     if (this.pendingCR) {
       this.pendingCR = false;
       this.emit('', EOL.CR);

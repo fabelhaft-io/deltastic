@@ -285,6 +285,16 @@ button:disabled {
   border-radius: 0.5rem;
 }
 
+.options-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.options-bar .options {
+  flex: 1 1 auto;
+}
+
 .options legend {
   color: var(--muted);
   font-size: 0.875rem;
@@ -349,6 +359,33 @@ button:disabled {
 
 .sides .name {
   color: var(--fg);
+}
+
+.reformat-notice {
+  margin: 0.75rem 0 0;
+  border-left: 3px solid var(--accent);
+  padding: 0.25rem 0 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.reformat-notice p {
+  margin: 0;
+}
+
+.reformat-notice ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+.reformat-notice.hint {
+  border-left-color: var(--border);
+  color: var(--muted);
+}
+
+.reformat-notice.problem {
+  border-left-color: var(--changed);
+  color: var(--changed);
 }
 
 .notices {

@@ -23,7 +23,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "bench": "node --expose-gc --max-old-space-size=8192 bench/text.ts",
-    "licenses:check": "node scripts/third-party-licenses.mjs --check"
+    "licenses:check": "node scripts/third-party-licenses.mjs --check",
+    "bench:reformat": "node --expose-gc --max-old-space-size=8192 bench/reformat.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

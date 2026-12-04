@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
-import { DEFAULT_TEXT_DIFF_OPTIONS, type TextDiffOptions } from '../core/diff/text/compare.ts';
+import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
 import { LIMITS } from '../core/limits.ts';
+import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
 import type { Progress } from '../worker/client.ts';
 import { FileSlot } from './FileSlot.tsx';
 import { formatBytes, formatNumber } from './format.ts';
@@ -8,21 +9,23 @@ import { EMPTY_SLOT, inputToFile, sameInput, slotInput, type Input, type SlotSta
 import { OptionsBar } from './OptionsBar.tsx';
 import { BytesResult } from './text/BytesResult.tsx';
 import { TextResult } from './text/TextResult.tsx';
-import { useComparison } from './useComparison.ts';
+import { useComparison, type CompareSettings } from './useComparison.ts';
+
+const DEFAULT_SETTINGS: CompareSettings = { options: DEFAULT_TEXT_DIFF_OPTIONS, reformat: DEFAULT_REFORMAT_SETTINGS };
 
 export function ComparePage() {
   const [slotA, setSlotA] = useState<SlotState>(EMPTY_SLOT);
   const [slotB, setSlotB] = useState<SlotState>(EMPTY_SLOT);
   const a = useMemo(() => slotInput(slotA), [slotA]);
   const b = useMemo(() => slotInput(slotB), [slotB]);
-  const [options, setOptions] = useState<TextDiffOptions>(DEFAULT_TEXT_DIFF_OPTIONS);
+  const [settings, setSettings] = useState<CompareSettings>(DEFAULT_SETTINGS);
   const [largeWarning, setLargeWarning] = useState<string | null>(null);
   const { state, start, cancel } = useComparison();
-  // the inputs of the last comparison: changing options re-runs it, changing inputs waits for "Compare"
+  // the inputs of the last comparison: changing settings re-runs it, changing inputs waits for "Compare"
   const lastRun = useRef<{ a: Input; b: Input } | null>(null);
   const running = state.status === 'running';
 
-  function run(inputA: Input, inputB: Input, runOptions: TextDiffOptions, confirmed: boolean) {
+  function run(inputA: Input, inputB: Input, runSettings: CompareSettings, confirmed: boolean) {
     const fileA = inputToFile(inputA, 'A');
     const fileB = inputToFile(inputB, 'B');
     const largest = Math.max(fileA.size, fileB.size);
@@ -35,16 +38,16 @@ export function ComparePage() {
     }
     setLargeWarning(null);
     lastRun.current = { a: inputA, b: inputB };
-    start(fileA, fileB, runOptions);
+    start(fileA, fileB, runSettings);
   }
 
-  function rerunIfShown(inputA: Input | null, inputB: Input | null, runOptions: TextDiffOptions) {
+  function rerunIfShown(inputA: Input | null, inputB: Input | null, runSettings: CompareSettings) {
     const last = lastRun.current;
     if (inputA && inputB && last && state.status !== 'idle') {
       const same = sameInput(last.a, inputA) && sameInput(last.b, inputB);
       const swapped = sameInput(last.a, inputB) && sameInput(last.b, inputA);
       if (same || swapped) {
-        run(inputA, inputB, runOptions, true);
+        run(inputA, inputB, runSettings, true);
       }
     }
   }
@@ -62,7 +65,7 @@ export function ComparePage() {
           onClick={() => {
             setSlotA(slotB);
             setSlotB(slotA);
-            rerunIfShown(b, a, options);
+            rerunIfShown(b, a, settings);
           }}
         >
           ⇄
@@ -71,15 +74,15 @@ export function ComparePage() {
       </section>
 
       <OptionsBar
-        options={options}
+        settings={settings}
         onChange={(next) => {
-          setOptions(next);
+          setSettings(next);
           rerunIfShown(a, b, next);
         }}
       />
 
       <div className="actions">
-        <button type="button" disabled={!a || !b || running} onClick={() => a && b && run(a, b, options, false)}>
+        <button type="button" disabled={!a || !b || running} onClick={() => a && b && run(a, b, settings, false)}>
           Compare
         </button>
         {running && (
@@ -92,7 +95,7 @@ export function ComparePage() {
       {largeWarning && (
         <div className="warning" role="alert">
           <p>{largeWarning}</p>
-          <button type="button" onClick={() => a && b && run(a, b, options, true)}>
+          <button type="button" onClick={() => a && b && run(a, b, settings, true)}>
             Compare anyway
           </button>{' '}
           <button type="button" className="secondary" onClick={() => setLargeWarning(null)}>
@@ -111,7 +114,13 @@ export function ComparePage() {
       </section>
 
       {state.status === 'done' && state.result.kind === 'text' && (
-        <TextResult key={state.run} client={state.client} summary={state.result.summary} names={state.names} />
+        <TextResult
+          key={state.run}
+          client={state.client}
+          summary={state.result.summary}
+          reformat={state.result.reformat}
+          names={state.names}
+        />
       )}
     </>
   );
@@ -120,6 +129,8 @@ export function ComparePage() {
 const PHASES: Record<string, string> = {
   'read A': 'Reading A',
   'read B': 'Reading B',
+  'format A': 'Reading and formatting A',
+  'format B': 'Reading and formatting B',
   read: 'Reading',
   index: 'Indexing lines',
   diff: 'Comparing',

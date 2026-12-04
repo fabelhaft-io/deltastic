@@ -3,8 +3,8 @@ import { compareTextFiles, type TextComparison } from '../core/diff/text/compare
 import { ChangeList } from '../core/diff/text/changes.ts';
 import { TextLayout } from '../core/diff/text/layout.ts';
 import { TextSearch } from '../core/diff/text/search.ts';
-import { readText } from '../core/formats/text/read.ts';
 import { LIMITS } from '../core/limits.ts';
+import { linesToBlob, readForComparison } from '../core/reformat/prepare.ts';
 import type { Handlers } from './dispatcher.ts';
 import { StaleError, withTransfer, type DeltasticRequests } from './protocol.ts';
 
@@ -41,7 +41,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
   return {
     compare: {
       priority: 'work',
-      async run({ a, b, options }, ctx) {
+      async run({ a, b, names, options, reformat }, ctx) {
         comparison = null;
         layout = null;
         changeList = null;
@@ -50,13 +50,19 @@ export function createHandlers(): Handlers<DeltasticRequests> {
         if (a.size > LIMITS.text.hardBytes || b.size > LIMITS.text.hardBytes) {
           return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx) };
         }
-        const textA = await readText(a, ctx, 'read A');
-        const textB = textA.kind === 'text' ? await readText(b, ctx, 'read B') : null;
-        if (textA.kind === 'binary' || !textB || textB.kind === 'binary') {
+        const prepared = await readForComparison(a, b, names, reformat, ctx);
+        if (prepared.kind === 'binary') {
           return { kind: 'bytes', reason: 'binary', bytes: await compareBytes(a, b, ctx) };
         }
-        comparison = await compareTextFiles(textA.file, textB.file, options, ctx);
-        return { kind: 'text', summary: comparison.summary };
+        comparison = await compareTextFiles(prepared.a, prepared.b, options, ctx);
+        return { kind: 'text', summary: comparison.summary, reformat: prepared.reformat };
+      },
+    },
+
+    formatted: {
+      priority: 'page',
+      run({ side }) {
+        return linesToBlob(requireComparison()[side === 'a' ? 'a' : 'b'].lines);
       },
     },
 

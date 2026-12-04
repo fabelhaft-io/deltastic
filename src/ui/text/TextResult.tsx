@@ -1,19 +1,23 @@
 import type { TextSideInfo, TextSummary } from '../../core/diff/text/compare.ts';
+import type { ReformatInfo } from '../../core/reformat/prepare.ts';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { formatBytes, formatNumber } from '../format.ts';
+import { ReformatNotice } from './ReformatNotice.tsx';
 import { TextDiffView } from './TextDiffView.tsx';
 
 interface TextResultProps {
   client: WorkerClient<DeltasticRequests>;
   summary: TextSummary;
+  reformat: ReformatInfo;
   names: { a: string; b: string };
 }
 
-export function TextResult({ client, summary, names }: TextResultProps) {
+export function TextResult({ client, summary, reformat, names }: TextResultProps) {
   return (
     <section className="text-result" aria-label="Result">
       <Summary summary={summary} names={names} />
+      <ReformatNotice client={client} info={reformat} names={names} />
       <TextDiffView client={client} summary={summary} />
     </section>
   );

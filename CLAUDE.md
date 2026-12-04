@@ -8,10 +8,12 @@ Guidance for Claude Code when working in this repository.
 files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
 changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
 
-**Current state: M1 (text diff).** Any two text files (or pasted text) are compared line by line with a word
-diff inside changed lines, shown in a windowed side-by-side / unified view with folding, change navigation, search,
-a keyboard cursor, horizontal scrolling, an overview ruler, a line detail panel and a "changed values" list. Binary files and files above the hard limit fall back to a byte comparison
-(`core/diff/bytes.ts`). No structured format (CSV, JSON, ...) is parsed yet. Follow the stack
+**Current state: M1 (text diff) and M2 in progress (Reformat).** Any two text files (or pasted text) are compared
+line by line with a word diff inside changed lines, shown in a windowed side-by-side / unified view with folding,
+change navigation, search, a keyboard cursor, horizontal scrolling, an overview ruler, a line detail panel and a
+"changed values" list. JSON, JSON5 and XML can be reformatted (pretty-printed or canonical) before the line diff;
+CSV is not yet. Binary files and files above the hard limit fall back to a byte comparison
+(`core/diff/bytes.ts`). No structural diff (tree, table) exists yet. Follow the stack
 and layout below; if a decision here turns out to be wrong, change this file in the same commit. The order of
 work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 
@@ -87,6 +89,7 @@ npm run lint           # eslint + prettier --check
 npm run format         # prettier --write
 npm run licenses:check # license allow-list check without building
 npm run bench          # text diff: generated files of 1-150 MiB, time and retained memory (npm run bench -- 50)
+npm run bench:reformat # Reformat: minified JSON / XML, pretty and canonical (npm run bench:reformat -- 100)
 ```
 
 Before pushing: `npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` - the same
@@ -173,6 +176,38 @@ identical settings before the line diff, so each change lands on its own line:
 - Minified input is detected and Reformat suggested. A banner states what was applied; line numbers refer to the
   formatted text. A syntax error never blocks the comparison: show it and fall back to the raw text diff.
 
+How it is built (JSON, JSON5, XML; CSV follows):
+
+- **Detection** (`core/formats/detect.ts`): a known extension wins (`.jsonl` / `.ndjson` stay text), else the
+  first characters (`{`, `[` followed by a JSON value, `<` + a tag; HTML is not XML). An empty side takes the
+  other side's format. Both sides must have the same format (JSON + JSON5 read as JSON5), unless one is chosen.
+- **Modes** (`core/reformat/prepare.ts`, `ReformatSettings`, the same for both sides): `auto` (default) pretty-
+  prints only if a side **looks minified** (its first line is over 1000 characters, or it is one line of more than
+  80) - readable files keep their own lines and line numbers, and the banner says how to switch it on; `pretty`;
+  `canonical`; `off`. Indent 2 / 4 / tab; indentation stops growing at depth 100 (`MAX_INDENT_DEPTH`), so absurd
+  nesting can't blow up the output quadratically.
+- **Streaming**: a formatter is a `TextSink` (`core/formats/text/lines.ts`) that `readText` feeds the decoded
+  chunks instead of the `LineSplitter`; its lines replace the raw lines in the worker (no second copy). Lexers
+  are resumable at any chunk boundary (tests cut the input into 1-character chunks). Errors carry line / column
+  (`ReformatError`); then **both** sides are read raw again - a formatted side against a raw one would differ
+  everywhere.
+- **JSON / JSON5** (`core/reformat/json.ts`): lexer + grammar state machine (errors like `expected "," or "}",
+  found a string`). Pretty keeps every token as written (comments too; a line comment ends its line). Canonical
+  builds a tree (iteratively, no recursion), sorts keys by UTF-16 code units (stable: duplicate keys stay in
+  order), writes numbers in one notation exactly as decimal strings, no double conversion (`1.0`, `10e-1` -> `1`;
+  `-0` -> `0`; hex -> decimal), decodes and re-encodes strings, drops comments (with a note). Canonical holds the
+  tree in memory: above `LIMITS.reformat.canonicalBytes` (25 MiB) it falls back to pretty, with a note.
+- **XML** (`core/reformat/xml.ts`): tokenizer for text, tags (quotes may contain `>`), comments, CDATA, PIs and
+  declarations (DOCTYPE with an internal subset); end tags must match, nothing may stay open. One element per line,
+  text-only elements on one line (text trimmed), whitespace between elements dropped. **Mixed content** (text and
+  elements side by side) and `xml:space="preserve"` switch that element to raw output - written as it is up to
+  its end tag. Canonical: attributes sorted (namespace declarations first), `"` quotes, character references and
+  the five predefined entities decoded and re-escaped minimally (unknown entities kept), CDATA as escaped text,
+  `<a></a>` -> `<a/>`. No DTD processing, so no entity expansion (billion laughs can't happen).
+- **UI**: a "Reformat" group in the options (mode, format, indent, XML attributes per line); changing it re-runs
+  the comparison. A banner above the diff states what was applied, the notes, and offers "Download formatted A /
+  B" (the worker's lines as a Blob, LF line breaks).
+
 ### Visualizations
 
 Besides the tree (changes only + context) and the text diff:
@@ -231,6 +266,9 @@ Rules:
   measures time and retained memory (`npm run bench`, Node with type stripping, importing `src/core` directly).
   Re-run it when changing a parser or a diff algorithm, and adjust the limits from the results. Files are generated
   in memory; if a generator ever writes files, they go to `bench/out/` (git-ignored).
+- **Reformat, measured** (M2; Node 24): 50 MiB of minified JSON pretty-printed in ~2 s (5.5 M lines, ~240 MiB
+  kept), canonical ~4 s; XML ~2.6 s / ~4 s (3.2 M lines, ~160 MiB). Pretty-printing streams, so the text limits
+  apply; canonical is limited to 25 MiB per file.
 - **Text, measured** (M1; Node 24 and Chromium on a desktop): soft limit **25 MiB**, hard limit **150 MiB** per
   file (`core/limits.ts`). Two 150 MiB files: read ~2 s, diff ~6 s (also in the worst case, thanks to the budget),
   ~300 MiB kept in the worker (about one byte per byte of input for ASCII text; non-Latin-1 text needs about
@@ -278,7 +316,9 @@ Rules:
   pattern groups fill in live. Results that can change until both sides are read (removed vs. moved in a keyed
   diff) are marked provisional.
 - **Large intermediate output** (Reformat of large inputs) goes to the Origin Private File System, never to the
-  network; check the quota first, delete it after the comparison and clean up leftovers on start.
+  network; check the quota first, delete it after the comparison and clean up leftovers on start. Not needed yet:
+  the formatted lines replace the raw ones in the worker, so Reformat costs no extra memory; it becomes relevant
+  with index mode, where the worker keeps no lines.
 - **Index mode** (planned, only if benchmarks call for it): keep offsets + hashes instead of content - per line for
   text, per node (path, byte range, subtree hash from a streaming lexer) for JSON / XML - and read details with
   `file.slice(start, end)` only for display.
@@ -295,10 +335,10 @@ map from type to params and result; client and dispatcher are typed from it:
 
 ```ts
 type DeltasticRequests = {
-  compare: { params: { a: Blob; b: Blob; options: TextDiffOptions }; result: CompareResult };   // work
+  compare: { params: { a; b; names; options: TextDiffOptions; reformat: ReformatSettings }; result: CompareResult }; // work
   layout: { params: { mode; context; expanded }; result: LayoutInfo };    // page: rebuilds rows, new layoutId
   rows: { params: { layoutId; from; count }; result: { from; rows: Row[] } };   // page, key 'rows'
-  ruler / navigate / lineDetail / changeRow / changes / searchHit: ...   // page
+  ruler / navigate / lineDetail / changeRow / changes / searchHit / formatted: ...   // page
   search: { params: { query; caseSensitive }; result: { searchId; total } };    // work, key 'search'
 };
 
