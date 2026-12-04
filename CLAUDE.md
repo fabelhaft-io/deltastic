@@ -26,6 +26,9 @@ below; if a decision here turns out to be wrong, change this file in the same co
    fallback for "compare as text", not the base of the other formats.
 5. **Permissive licenses only** for dependencies (MIT, BSD, ISC, Apache-2.0). Check the license before adding a
    package, and check that it runs in a Web Worker (no DOM access).
+   deltastic itself is **Apache-2.0** (`LICENSE`, `NOTICE`; `"license": "Apache-2.0"` in `package.json`). The
+   build ships the license texts of all bundled dependencies (generated `THIRD-PARTY-LICENSES.txt` in `dist/`,
+   linked from an About / Licenses page).
 6. **Synthetic test data only.** Fixtures are hand-written or generated; never commit real customer, company or
    personal data.
 

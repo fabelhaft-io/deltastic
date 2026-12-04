@@ -88,4 +88,5 @@ Issues and pull requests are welcome. Architecture, conventions and design decis
 
 ## License
 
-Not chosen yet - a license will be added before the first release.
+[Apache License 2.0](LICENSE) - see also [NOTICE](NOTICE). The license grants no rights to the name
+"deltastic": forks are welcome, but please give them their own name.
