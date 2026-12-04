@@ -83,6 +83,14 @@ docker run --rm -p 8080:8080 ghcr.io/fabelhaft-io/deltastic
 
 ## Contributing
 
+```bash
+npm test                          # unit tests
+npm run lint && npm run typecheck
+npm run build                     # production build into dist/
+npx playwright install chromium   # once
+npm run test:e2e                  # browser tests against the build, incl. the "no network requests" checks
+```
+
 Issues and pull requests are welcome. Architecture, conventions and design decisions are described in
 [CLAUDE.md](CLAUDE.md). Test fixtures must be synthetic: never commit real customer or company data.
 

@@ -8,16 +8,23 @@ Guidance for Claude Code when working in this repository.
 files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
 changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
 
-**Current state: documentation only.** No code is scaffolded yet. When scaffolding, follow the stack and layout
-below; if a decision here turns out to be wrong, change this file in the same commit. The order of work is in
-`PLAN.md` (local, git-ignored - it may not exist in every clone).
+**Current state: M0 (scaffolding).** The app runs end to end - two files in, a fresh worker per comparison,
+progress, cancel - but only compares **bytes** (`core/diff/bytes.ts`); no format is parsed yet. Follow the stack
+and layout below; if a decision here turns out to be wrong, change this file in the same commit. The order of
+work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 
 ## Principles (don't break these)
 
 1. **Client-side only.** No backend, no uploads, no network requests at runtime (`fetch`, XHR, WebSocket,
-   beacons). The production `index.html` carries a CSP `<meta>` tag with `connect-src 'none'` (meta CSP works on
-   any static host, including GitHub Pages, which can't set headers). A feature that needs a server does not go
-   into this app.
+   beacons). A feature that needs a server does not go into this app. Enforced three times:
+   - the production build injects a CSP `<meta>` tag (`default-src 'none'`, `connect-src 'none'`; see
+     `vite.config.ts`). Meta CSP works on any static host, including GitHub Pages, which can't set headers;
+   - the worker is started **inline** (`?worker&inline`, a `blob:` URL), because a blob worker inherits the page's
+     policy - a worker loaded from its own URL would get that response's (missing) CSP headers and could fetch
+     freely. Never switch to a URL worker without re-checking this;
+   - ESLint forbids `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport` and `sendBeacon` in
+     `src/`, and `e2e/privacy.spec.ts` proves in a real browser that requests are blocked on the page and in a
+     blob worker (with a control run that bypasses the CSP and expects them to go through).
 2. **Hosted = local.** One static build, no host-specific code paths. The base path is configurable at build time
    (GitHub Pages serves under `/deltastic/`).
 3. **No third parties at runtime.** No CDNs, external fonts, analytics, error-reporting services or telemetry.
@@ -27,15 +34,20 @@ below; if a decision here turns out to be wrong, change this file in the same co
 5. **Permissive licenses only** for dependencies (MIT, BSD, ISC, Apache-2.0). Check the license before adding a
    package, and check that it runs in a Web Worker (no DOM access).
    deltastic itself is **Apache-2.0** (`LICENSE`, `NOTICE`; `"license": "Apache-2.0"` in `package.json`). The
-   build ships the license texts of all bundled dependencies (generated `THIRD-PARTY-LICENSES.txt` in `dist/`,
-   linked from an About / Licenses page).
+   build ships the license texts of all bundled dependencies: `scripts/third-party-licenses.mjs` writes
+   `dist/THIRD-PARTY-LICENSES.txt` (plus `LICENSE.txt` / `NOTICE.txt`), linked from the Licenses page (`#/licenses`),
+   and **fails the build** on a non-dev dependency whose license isn't in its allow-list.
 6. **Synthetic test data only.** Fixtures are hand-written or generated; never commit real customer, company or
    personal data.
 
 ## Stack
 
-- **TypeScript** (`strict`), **Vite**, **React**, **npm**, Node.js (current LTS).
-- **Vitest** for unit tests, ESLint + Prettier. Playwright for end-to-end tests once there is a UI worth testing.
+- **TypeScript** (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), **Vite**, **React**,
+  **npm**, Node.js 24 (`.nvmrc`). Imports use explicit `.ts` / `.tsx` extensions.
+- **Vitest** for unit tests (`*.test.ts` next to the code, Node environment), **Playwright** (Chromium) for
+  end-to-end tests in `e2e/` against the production build, ESLint (flat config) + Prettier (120 columns, single
+  quotes; Markdown is formatted by hand and excluded).
+- No runtime dependencies besides React yet - every library below is added in the milestone that needs it.
 - Libraries (initial choice, all permissively licensed):
   - text: `diff` (jsdiff) - line diff, then word diff inside changed lines
   - JSON5: `json5`
@@ -51,17 +63,25 @@ below; if a decision here turns out to be wrong, change this file in the same co
   - tree diff: own implementation in `core/diff` (needs our normalization options and path format);
     `jsondiffpatch` is fine for inspiration or rendering, but the change model is ours.
 
-## Commands (once scaffolded)
+## Commands
 
 ```bash
 npm install
-npm run dev       # dev server
-npm run build     # static build into dist/
-npm run preview   # serve dist/ locally
-npm test          # vitest
-npm run bench     # generate large synthetic files, measure time and peak memory per format
-npm run lint
+npm run dev            # dev server (no CSP - it only exists in the build)
+npm run build          # static build into dist/ + license files; DELTASTIC_BASE=/deltastic/ for GitHub Pages
+npm run preview        # serve dist/ on http://localhost:4173
+npm test               # vitest (unit tests)
+npm run test:e2e       # playwright against the build - run `npm run build` first,
+                       #   and once `npx playwright install chromium`
+npm run typecheck
+npm run lint           # eslint + prettier --check
+npm run format         # prettier --write
+npm run licenses:check # license allow-list check without building
+npm run bench          # (from M1) large synthetic files, time and peak memory per format
 ```
+
+Before pushing: `npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` - the same
+steps CI runs.
 
 ## Architecture
 
@@ -73,16 +93,22 @@ file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> ana
 ```
 src/
   core/                 # framework-free, no DOM: runs in the worker, in tests and (later) in a CLI
-    model/              # Lines, Tree, Workbook/Table, Change, DiffOptions
+    model/              # TaskContext (checkpoint / progress / cancel); later Lines, Tree, Table, Change, DiffOptions
     formats/            # one module per format: text, csv, json, json5, xml, xlsx -> model
     reformat/           # lexers + pretty-printers / canonicalizers for the text view
     normalize/          # ignore paths, case, whitespace, number formats, array matching
-    diff/               # textDiff, treeDiff, tableDiff -> Change[]
+    diff/               # bytes (M0); textDiff, treeDiff, tableDiff -> Change[]
     analyze/            # aggregates for the views: patterns, schema, stats, heatmap / ruler data
     export/             # JSON, CSV, JSON Patch (RFC 6902)
-  worker/               # Web Worker entry: owns the data, parses + diffs, answers page requests, posts progress
-    protocol.ts         # message types shared by UI and worker (see "Worker protocol")
-  ui/                   # React: file input (drag & drop, paste), options, views
+  worker/               # owns the data, parses + diffs, answers page requests, posts progress
+    protocol.ts         # message types + the request map, shared by UI and worker (see "Worker protocol")
+    dispatcher.ts       # worker side: work queue, priorities, supersede, cancel, throttled progress
+    client.ts           # UI side: typed requests as promises, progress callbacks, cancel, terminate
+    handlers.ts         # request type -> core function
+    main.ts             # worker entry (started inline, see principle 1)
+  ui/                   # React: file input (drag & drop), comparison state, pages (hash routing: #/licenses)
+e2e/                    # Playwright tests against the production build (privacy / CSP, end to end)
+scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
 ```
@@ -216,25 +242,34 @@ stale page requests, priorities, throttled batches and the cost of every message
 explicit, not hidden behind RPC proxies. Messages are plain data, so the handlers are testable without a worker
 and reusable with Node `worker_threads` (CLI).
 
-`src/worker/protocol.ts` holds the message types, shared by UI and worker:
+`src/worker/protocol.ts` holds the message types, shared by UI and worker. Request types are declared once, in a
+map from type to params and result; client and dispatcher are typed from it:
 
 ```ts
-type Request =
-  | { id: number; type: 'compare'; a: File; b: File; options: DiffOptions }
-  | { id: number; type: 'lines'; view: ViewId; from: number; count: number }
-  | { id: number; type: 'children'; view: ViewId; path: string; from: number; count: number }
-  | { id: number; type: 'rows'; view: ViewId; sheet: string; from: number; count: number }
-  | { id: number; type: 'cancel'; target: number };
+type DeltasticRequests = {
+  compare: { params: { a: Blob; b: Blob }; result: BytesComparison };
+  // from M1: lines / children / rows (page requests), each with a `key` per view
+};
 
-type Event =
-  | { type: 'response'; id: number; data: unknown }
-  | { type: 'progress'; phase: Phase; done: number; total: number }
-  | { type: 'changes'; batch: ChangeBatch; provisional: boolean }
-  | { type: 'error'; id?: number; message: string };
+type ClientMessage =                                  // UI -> worker
+  | { kind: 'request'; id: number; type: string; params: unknown; key?: string }
+  | { kind: 'cancel'; target: number };
+
+type WorkerMessage =                                  // worker -> UI; every request ends with response or error
+  | { kind: 'response'; id: number; result: unknown }
+  | { kind: 'error'; id: number; code: 'superseded' | 'cancelled' | 'failed'; message: string }
+  | { kind: 'progress'; id: number; phase: string; done: number; total: number };
+  // from M1: { kind: 'changes'; batch; provisional } - throttled
 ```
 
-- **UI side**: a small typed client - `request(...)` returns a promise, `on('changes' | 'progress', ...)`
-  subscribes. **Worker side**: one dispatcher and a work queue.
+- **A new request type** = an entry in `DeltasticRequests` + a handler in `handlers.ts` with a priority: `page`
+  (short answers for the views, served first, never yield) or `work` (long-running, must checkpoint).
+- **UI side** (`client.ts`): `request(type, params, { key, signal, onProgress, transfer })` returns a promise that
+  rejects with a `RequestError` (`code`: `superseded`, `cancelled`, `failed`, or `crashed` if the worker died).
+  **Worker side** (`dispatcher.ts`): one dispatcher and a work queue.
+- **`core/` never sees the worker**: long-running functions take a `TaskContext` (`core/model/task.ts`) and call
+  `await ctx.checkpoint()` between chunks - cheap, it only yields once the time budget (8 ms) is used up - and
+  `ctx.progress(phase, done, total)`. Tests pass `immediateContext()`.
 - **Stale requests are dropped**: a newer page request for the same view replaces any older one that hasn't been
   answered yet (fast scrolling sends dozens; only the last one matters). Its promise rejects with a "superseded"
   error the UI ignores.
@@ -242,13 +277,18 @@ type Event =
 - **Long-running work runs in chunks.** A worker is single-threaded too: parsing, diffing and analysis must process
   bounded chunks and yield to the queue between them (e.g. via a `MessageChannel` tick), or page requests wait
   until the diff is done. A step that can't be chunked is a design bug.
-- **Change batches are throttled** in one place (at most every ~100 ms) and use transferables for large payloads.
+- **Progress (and from M1 change batches) is throttled** in one place (at most every ~100 ms, the final report is
+  always sent); large results use transferables (`withTransfer(value, buffers)`).
 - A comparison is cancelled with `worker.terminate()` (frees all memory); `cancel` only stops a single request.
   Every comparison runs in a fresh worker.
 
 ## Hosting & release
 
-- GitHub Actions: lint, test and build on every push; deploy `dist/` to GitHub Pages from `main`.
+- GitHub Actions (`.github/workflows/ci.yml`) on every push and pull request: lint, typecheck, unit tests, build
+  (with the license check) and the Playwright tests - all with `DELTASTIC_BASE=/deltastic/`, so the tested build
+  is the deployed one. On `main` the same `dist/` is deployed to GitHub Pages - **opt-in**: only when the
+  repository variable `DEPLOY_PAGES` is `true` (and Pages source is "GitHub Actions"). Nothing is published
+  before the app is finished and reviewed.
 - A Docker image (unprivileged nginx serving `dist/` on port 8080) on `ghcr.io/fabelhaft-io/deltastic`
   for self-hosting.
 - Both serve the identical build - see principle 2.
