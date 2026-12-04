@@ -40,7 +40,10 @@ below; if a decision here turns out to be wrong, change this file in the same co
   - CSV / TSV: `papaparse` (MIT) - runs in a worker, streaming, delimiter detection
   - Excel: `exceljs` (MIT). Note: the SheetJS community edition on the npm registry is outdated; current versions are
     only published on SheetJS' own CDN - don't add it without discussing that first.
-  - text view: CodeMirror 6 with `@codemirror/merge` (virtualized)
+  - text view: CodeMirror 6 with `@codemirror/merge` for small files; an own windowed diff view for large files
+    (see "Streaming view")
+  - charts: Apache ECharts (Apache-2.0, canvas, tree-shaken via `echarts/core`); small custom canvas drawings for
+    the overview ruler and the moves view
   - reformat: own token-based lexers / pretty-printers in `core/reformat` (see below), no parse-and-stringify
   - tree diff: own implementation in `core/diff` (needs our normalization options and path format);
     `jsondiffpatch` is fine for inspiration or rendering, but the change model is ours.
@@ -60,7 +63,7 @@ npm run lint
 ## Architecture
 
 ```
-file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> views / export
+file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> analyze -> views / export
                                  \-> (reformat) -> text diff ----------------------/
 ```
 
@@ -72,8 +75,9 @@ src/
     reformat/           # lexers + pretty-printers / canonicalizers for the text view
     normalize/          # ignore paths, case, whitespace, number formats, array matching
     diff/               # textDiff, treeDiff, tableDiff -> Change[]
+    analyze/            # aggregates for the views: patterns, schema, stats, heatmap / ruler data
     export/             # JSON, CSV, JSON Patch (RFC 6902)
-  worker/               # Web Worker entry: parse + diff off the main thread, posts progress
+  worker/               # Web Worker entry: owns the data, parses + diffs, answers page requests, posts progress
   ui/                   # React: file input (drag & drop, paste), options, views
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
@@ -125,6 +129,28 @@ identical settings before the line diff, so each change lands on its own line:
 - Minified input is detected and Reformat suggested. A banner states what was applied; line numbers refer to the
   formatted text. A syntax error never blocks the comparison: show it and fall back to the raw text diff.
 
+### Visualizations
+
+Besides the tree (changes only + context) and the text diff:
+
+- **Overview ruler** (where are the changes, click to jump) and **summary header** (counts per kind) on every view.
+- **Grouped change patterns**: paths with wildcards (`$.items[*].price`), identical changes grouped, with
+  detectors for value mappings (`"EUR" -> "€"` 300x), number shifts (all +5 %), type changes, null / empty.
+- **Icicle chart** of the structure coloured by change density; **schema diff** (fields, types, occurrence).
+- Tables: **cell heatmap** (downsampled) and **column statistics**.
+- Value views from a pattern group / column: **Sankey** for categories, **histogram / scatter** for numbers,
+  **moves** for re-ordered elements.
+
+Rules:
+
+- Everything is computed in the worker by `core/analyze/`; the UI receives aggregates (counts, samples,
+  downsampled grids), never all changes per group. Group while diffing, don't hold the change list twice.
+- **Linked views**: selecting a pattern group, subtree or column filters all other views.
+- Canvas rendering for anything with many elements (no SVG / DOM node per change).
+- **Colour-blind safe** palette (blue / orange, not green / red) and the kind of change is always also shown as a
+  symbol (`+ - ~ ↕`), never by colour alone.
+- Not planned: force-directed graphs, Venn diagrams, sunbursts, 3D.
+
 ## Limits & performance
 
 Target: **two 50 MB files per format on a desktop browser** (Excel lower, see below) without freezing the tab.
@@ -140,17 +166,18 @@ V8, far away):
 2. **Diff complexity.** Myers line diff is O(N*D): fine for large files with few differences, endless for large
    files that mostly differ - always pass jsdiff's `timeout` / `maxEditLength` and fall back to a coarser result.
    LCS on arrays is O(n*m) - never on large arrays; match by key or by hash instead (linear).
-3. **Rendering.** Never put the whole file into the DOM: views are virtualized (CodeMirror 6), unchanged regions
-   collapsed and expanded lazily.
+3. **Rendering.** Never put the whole file into the DOM: views are virtualized and windowed (see "Streaming
+   view"), unchanged regions collapsed and expanded lazily.
 
 Rules:
 
 - **Files go to the worker as `File` objects** (cheap references); the worker reads, parses and diffs them. The main
-  thread never holds file contents, only the change list and small excerpts for display. Use transferables
+  thread never holds file contents, only aggregates and the visible window. Use transferables
   (`ArrayBuffer`) for anything larger that has to cross threads - structured clone copies.
 - **Hash subtrees** (content hash per node, independent of key order and of ignored paths): equal hashes = equal
   subtree, skipped without a detailed diff. Hashes also make array elements matchable by content in linear time.
-- **The result is the change list**, not two full trees in the UI.
+- **The UI never holds the full result**: not two trees, and for large inputs not the full change list either -
+  only aggregates and the page it currently shows.
 - **Progress and cancel**: the worker posts progress; cancel is `worker.terminate()`, which also frees its memory
   at once. Start a fresh worker per comparison.
 - **Explicit limits per format**: a soft limit (warning, the user may continue) and a hard limit (refused) per
@@ -160,6 +187,23 @@ Rules:
   and measures time and peak memory (`npm run bench`). Re-run it when changing a parser or a diff algorithm, and
   adjust the limits from the results. Generated files go to `bench/out/` (git-ignored), only the generators are
   committed.
+
+### Streaming view
+
+- **The worker owns the data, the UI requests pages**: lines of the text diff, children of a tree node, rows /
+  columns of a table - and gets exactly that slice with its diff annotations. Scrolling, expanding and ruler jumps
+  are requests. The UI keeps the visible window plus a small cache.
+- **Two text-view modes**: CodeMirror keeps the whole document on the main thread, so it is used only below a
+  measured size threshold; above it, an own windowed diff view fed by the worker (search in the worker) and a
+  "changes only" view (hunks + context, loaded hunk by hunk). Both modes share decorations and shortcuts.
+- **Progressive results**: changes are posted in throttled batches (at most every ~100 ms); counts, ruler and
+  pattern groups fill in live. Results that can change until both sides are read (removed vs. moved in a keyed
+  diff) are marked provisional.
+- **Large intermediate output** (Reformat of large inputs) goes to the Origin Private File System, never to the
+  network; check the quota first, delete it after the comparison and clean up leftovers on start.
+- **Index mode** (planned, only if benchmarks call for it): keep offsets + hashes instead of content - per line for
+  text, per node (path, byte range, subtree hash from a streaming lexer) for JSON / XML - and read details with
+  `file.slice(start, end)` only for display.
 
 ## Hosting & release
 
