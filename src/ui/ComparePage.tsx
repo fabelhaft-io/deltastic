@@ -1,23 +1,85 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { DEFAULT_TEXT_DIFF_OPTIONS, type TextDiffOptions } from '../core/diff/text/compare.ts';
+import { LIMITS } from '../core/limits.ts';
+import type { Progress } from '../worker/client.ts';
 import { FileSlot } from './FileSlot.tsx';
 import { formatBytes, formatNumber } from './format.ts';
-import { useComparison, type ComparisonState } from './useComparison.ts';
+import { EMPTY_SLOT, inputToFile, sameInput, slotInput, type Input, type SlotState } from './inputs.ts';
+import { OptionsBar } from './OptionsBar.tsx';
+import { BytesResult } from './text/BytesResult.tsx';
+import { TextResult } from './text/TextResult.tsx';
+import { useComparison } from './useComparison.ts';
 
 export function ComparePage() {
-  const [a, setA] = useState<File | null>(null);
-  const [b, setB] = useState<File | null>(null);
+  const [slotA, setSlotA] = useState<SlotState>(EMPTY_SLOT);
+  const [slotB, setSlotB] = useState<SlotState>(EMPTY_SLOT);
+  const a = useMemo(() => slotInput(slotA), [slotA]);
+  const b = useMemo(() => slotInput(slotB), [slotB]);
+  const [options, setOptions] = useState<TextDiffOptions>(DEFAULT_TEXT_DIFF_OPTIONS);
+  const [largeWarning, setLargeWarning] = useState<string | null>(null);
   const { state, start, cancel } = useComparison();
+  // the inputs of the last comparison: changing options re-runs it, changing inputs waits for "Compare"
+  const lastRun = useRef<{ a: Input; b: Input } | null>(null);
   const running = state.status === 'running';
+
+  function run(inputA: Input, inputB: Input, runOptions: TextDiffOptions, confirmed: boolean) {
+    const fileA = inputToFile(inputA, 'A');
+    const fileB = inputToFile(inputB, 'B');
+    const largest = Math.max(fileA.size, fileB.size);
+    if (!confirmed && largest > LIMITS.text.softBytes && largest <= LIMITS.text.hardBytes) {
+      setLargeWarning(
+        `These files are large (${formatBytes(fileA.size)} and ${formatBytes(fileB.size)}). Comparing them may take ` +
+          'a while and needs a lot of memory.',
+      );
+      return;
+    }
+    setLargeWarning(null);
+    lastRun.current = { a: inputA, b: inputB };
+    start(fileA, fileB, runOptions);
+  }
+
+  function rerunIfShown(inputA: Input | null, inputB: Input | null, runOptions: TextDiffOptions) {
+    const last = lastRun.current;
+    if (inputA && inputB && last && state.status !== 'idle') {
+      const same = sameInput(last.a, inputA) && sameInput(last.b, inputB);
+      const swapped = sameInput(last.a, inputB) && sameInput(last.b, inputA);
+      if (same || swapped) {
+        run(inputA, inputB, runOptions, true);
+      }
+    }
+  }
 
   return (
     <>
       <section className="file-slots" aria-label="Files to compare">
-        <FileSlot label="Original (A)" file={a} onFile={setA} />
-        <FileSlot label="Changed (B)" file={b} onFile={setB} />
+        <FileSlot label="Original (A)" side="A" slot={slotA} onChange={setSlotA} />
+        <button
+          type="button"
+          className="swap"
+          title="Swap A and B"
+          aria-label="Swap A and B"
+          disabled={!a && !b}
+          onClick={() => {
+            setSlotA(slotB);
+            setSlotB(slotA);
+            rerunIfShown(b, a, options);
+          }}
+        >
+          ⇄
+        </button>
+        <FileSlot label="Changed (B)" side="B" slot={slotB} onChange={setSlotB} />
       </section>
 
+      <OptionsBar
+        options={options}
+        onChange={(next) => {
+          setOptions(next);
+          rerunIfShown(a, b, next);
+        }}
+      />
+
       <div className="actions">
-        <button type="button" disabled={!a || !b || running} onClick={() => a && b && start(a, b)}>
+        <button type="button" disabled={!a || !b || running} onClick={() => a && b && run(a, b, options, false)}>
           Compare
         </button>
         {running && (
@@ -27,41 +89,51 @@ export function ComparePage() {
         )}
       </div>
 
+      {largeWarning && (
+        <div className="warning" role="alert">
+          <p>{largeWarning}</p>
+          <button type="button" onClick={() => a && b && run(a, b, options, true)}>
+            Compare anyway
+          </button>{' '}
+          <button type="button" className="secondary" onClick={() => setLargeWarning(null)}>
+            Not now
+          </button>
+        </div>
+      )}
+
       <section className="status" aria-live="polite" data-testid="status">
-        <Status state={state} />
+        {state.status === 'running' && <Running progress={state.progress} />}
+        {state.status === 'cancelled' && <p>Cancelled.</p>}
+        {state.status === 'failed' && <p className="error">The comparison failed: {state.message}</p>}
+        {state.status === 'done' && state.result.kind === 'bytes' && (
+          <BytesResult reason={state.result.reason} bytes={state.result.bytes} />
+        )}
       </section>
+
+      {state.status === 'done' && state.result.kind === 'text' && (
+        <TextResult key={state.run} client={state.client} summary={state.result.summary} names={state.names} />
+      )}
     </>
   );
 }
 
-function Status({ state }: { state: ComparisonState }) {
-  switch (state.status) {
-    case 'idle':
-      return null;
-    case 'running':
-      return state.progress ? (
-        <p>
-          <progress value={state.progress.done} max={Math.max(state.progress.total, 1)} /> Comparing{' '}
-          {formatBytes(state.progress.done)} of {formatBytes(state.progress.total)}…
-        </p>
-      ) : (
-        <p>Comparing…</p>
-      );
-    case 'cancelled':
-      return <p>Cancelled.</p>;
-    case 'failed':
-      return <p className="error">The comparison failed: {state.message}</p>;
-    case 'done': {
-      const { identical, sizeA, sizeB, firstDifferenceAt } = state.result;
-      if (identical) {
-        return <p className="result identical">The files are identical ({formatBytes(sizeA)}).</p>;
-      }
-      return (
-        <p className="result different">
-          The files differ: first difference at byte {formatNumber(firstDifferenceAt ?? 0)} (A: {formatBytes(sizeA)}, B:{' '}
-          {formatBytes(sizeB)}). Line-by-line and structural comparison are coming soon.
-        </p>
-      );
-    }
+const PHASES: Record<string, string> = {
+  'read A': 'Reading A',
+  'read B': 'Reading B',
+  read: 'Reading',
+  index: 'Indexing lines',
+  diff: 'Comparing',
+};
+
+function Running({ progress }: { progress: Progress | null }) {
+  if (!progress) {
+    return <p>Starting…</p>;
   }
+  const label = PHASES[progress.phase] ?? progress.phase;
+  const percent = progress.total > 0 ? Math.floor((progress.done / progress.total) * 100) : 0;
+  return (
+    <p>
+      <progress value={progress.done} max={Math.max(progress.total, 1)} /> {label}… {formatNumber(percent)} %
+    </p>
+  );
 }

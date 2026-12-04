@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BytesComparison } from '../core/diff/bytes.ts';
+import type { TextDiffOptions } from '../core/diff/text/compare.ts';
 import { createClient, RequestError, type Progress, type WorkerClient } from '../worker/client.ts';
 // inline = started from a blob: URL, so the worker inherits the page's Content Security Policy (vite.config.ts)
 import DeltasticWorker from '../worker/main.ts?worker&inline';
-import type { DeltasticRequests } from '../worker/protocol.ts';
+import type { CompareResult, DeltasticRequests } from '../worker/protocol.ts';
 
 export type ComparisonState =
   | { status: 'idle' }
   | { status: 'running'; progress: Progress | null }
-  | { status: 'done'; result: BytesComparison }
+  | {
+      status: 'done';
+      /** increases with every comparison - a key for views that must start fresh */
+      run: number;
+      result: CompareResult;
+      /** the worker holding the comparison; views request their pages from it */
+      client: WorkerClient<DeltasticRequests>;
+      names: { a: string; b: string };
+    }
   | { status: 'cancelled' }
   | { status: 'failed'; message: string };
 
@@ -16,25 +24,27 @@ export type ComparisonState =
 export function useComparison() {
   const [state, setState] = useState<ComparisonState>({ status: 'idle' });
   const clientRef = useRef<WorkerClient<DeltasticRequests> | null>(null);
+  const runRef = useRef(0);
 
   useEffect(() => () => clientRef.current?.terminate(), []);
 
-  const start = useCallback((a: File, b: File) => {
+  const start = useCallback((a: File, b: File, options: TextDiffOptions) => {
     clientRef.current?.terminate();
     const client = createClient<DeltasticRequests>(new DeltasticWorker());
     clientRef.current = client;
+    const run = ++runRef.current;
     const isCurrent = () => clientRef.current === client;
 
     setState({ status: 'running', progress: null });
     client
       .request(
         'compare',
-        { a, b },
+        { a, b, options },
         { onProgress: (progress) => isCurrent() && setState({ status: 'running', progress }) },
       )
       .then((result) => {
         if (isCurrent()) {
-          setState({ status: 'done', result });
+          setState({ status: 'done', run, result, client, names: { a: a.name, b: b.name } });
         }
       })
       .catch((error: unknown) => {
@@ -43,6 +53,11 @@ export function useComparison() {
         }
         if (error instanceof RequestError && error.code === 'cancelled') {
           setState({ status: 'cancelled' });
+        } else if (error instanceof RequestError && error.code === 'crashed') {
+          setState({
+            status: 'failed',
+            message: `the comparison stopped unexpectedly (${error.message}) - the files may be too large for this browser`,
+          });
         } else {
           setState({ status: 'failed', message: error instanceof Error ? error.message : String(error) });
         }

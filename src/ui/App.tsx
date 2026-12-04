@@ -11,7 +11,7 @@ export function App() {
         <h1>
           <a href="#/">deltastic</a>
         </h1>
-        <p className="tagline">Compare files by structure, not just by lines.</p>
+        <p className="tagline">Compare text and files - line by line, word by word, and by structure.</p>
       </header>
 
       <main>{route === 'licenses' ? <LicensesPage /> : <ComparePage />}</main>

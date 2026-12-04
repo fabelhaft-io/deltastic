@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createClient, RequestError, type Progress, type WorkerLike } from './client.ts';
 import { createDispatcher, type Handlers } from './dispatcher.ts';
-import { handlers as deltasticHandlers } from './handlers.ts';
+import { createHandlers } from './handlers.ts';
+import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
 import type { ClientMessage, DeltasticRequests, RequestSpec } from './protocol.ts';
 
 /** A worker stand-in that runs the real dispatcher in the same thread, with asynchronous delivery both ways. */
@@ -57,18 +58,26 @@ function connect<M extends { [K in keyof M]: RequestSpec }>(handlers: Handlers<M
 }
 
 describe('client', () => {
-  it('compares two files through the real handlers', async () => {
-    const { client } = connect<DeltasticRequests>(deltasticHandlers);
+  it('compares two files through the real handlers and pages through the result', async () => {
+    const { client } = connect<DeltasticRequests>(createHandlers());
+    const options = DEFAULT_TEXT_DIFF_OPTIONS;
 
-    await expect(client.request('compare', { a: new Blob(['same']), b: new Blob(['same']) })).resolves.toEqual({
-      sizeA: 4,
-      sizeB: 4,
-      identical: true,
-      firstDifferenceAt: null,
+    const result = await client.request('compare', {
+      a: new Blob(['a\nb\nc\n']),
+      b: new Blob(['a\nB\nc\n']),
+      options,
     });
-    await expect(client.request('compare', { a: new Blob(['same']), b: new Blob(['sane']) })).resolves.toMatchObject({
-      identical: false,
-      firstDifferenceAt: 2,
+    expect(result).toMatchObject({ kind: 'text', summary: { stats: { modified: 1, changes: 1 } } });
+
+    const layout = await client.request('layout', { mode: 'split', context: null, expanded: [] });
+    expect(layout).toMatchObject({ totalRows: 3, changes: 1 });
+    const { rows } = await client.request('rows', { layoutId: layout.layoutId, from: 0, count: 10 });
+    expect(rows.map((row) => row.type === 'line' && row.kind)).toEqual(['equal', 'replace', 'equal']);
+
+    // a newer layout makes requests for the old one stale
+    await client.request('layout', { mode: 'unified', context: 3, expanded: [] });
+    await expect(client.request('rows', { layoutId: layout.layoutId, from: 0, count: 1 })).rejects.toMatchObject({
+      code: 'superseded',
     });
   });
 

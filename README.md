@@ -3,8 +3,9 @@
 Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - and see what actually changed:
 not just which lines differ, but which keys, elements and cells.
 
-> **Status: early development.** There is no usable version yet. This README describes what the tool is
-> meant to become; features marked as planned don't exist yet.
+> **Status: early development.** Plain text diffs work (side by side / unified, word diff, files up to 150 MB);
+> the structured formats don't exist yet. This README describes what the tool is meant to become; features
+> marked as planned don't exist yet.
 
 ## Why
 

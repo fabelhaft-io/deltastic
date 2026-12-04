@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { chooseFile } from './helpers.ts';
 
 /**
  * Principle 1 (CLAUDE.md): the app makes no network requests - enforced by the Content Security Policy of the
@@ -76,20 +77,31 @@ test.describe('control: with the CSP bypassed', () => {
   });
 });
 
-test('comparing two files works under the CSP, without any violation', async ({ page }) => {
+test('comparing files works under the CSP, without any violation', async ({ page }) => {
   await page.goto('./');
   const requests: string[] = [];
   page.on('request', (request) => requests.push(request.url()));
 
-  const file = (name: string, text: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
-  await page.getByLabel('Original (A)').setInputFiles(file('a.txt', 'hello world'));
-  await page.getByLabel('Changed (B)').setInputFiles(file('b.txt', 'hello world'));
+  const file = (name: string, content: string | Buffer) => ({
+    name,
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.isBuffer(content) ? content : Buffer.from(content),
+  });
+  await chooseFile(page, 'A', file('a.txt', 'hello\nworld\n'));
+  await chooseFile(page, 'B', file('b.txt', 'hello\nworld\n'));
   await page.getByRole('button', { name: 'Compare' }).click();
-  await expect(page.getByTestId('status')).toContainText('The files are identical');
+  await expect(page.getByTestId('summary')).toContainText('No differences');
 
-  await page.getByLabel('Changed (B)').setInputFiles(file('b.txt', 'hello there'));
+  await chooseFile(page, 'B', file('b.txt', 'hello\nthere\n'));
   await page.getByRole('button', { name: 'Compare' }).click();
-  await expect(page.getByTestId('status')).toContainText('first difference at byte 6');
+  await expect(page.getByTestId('summary')).toContainText('~1 modified');
+  await expect(page.getByTestId('diff-scroll')).toContainText('there');
+
+  // binary files fall back to the byte comparison
+  await chooseFile(page, 'A', file('a.bin', Buffer.from([1, 2, 0, 4])));
+  await chooseFile(page, 'B', file('b.bin', Buffer.from([1, 2, 0, 5])));
+  await page.getByRole('button', { name: 'Compare' }).click();
+  await expect(page.getByTestId('status')).toContainText('first difference at byte 3');
 
   expect(await violations(page)).toEqual([]);
   expect(requests.filter((url) => !url.startsWith('blob:'))).toEqual([]);

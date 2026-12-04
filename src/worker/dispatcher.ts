@@ -1,5 +1,6 @@
 import { CancelledError, type TaskContext } from '../core/model/task.ts';
 import {
+  StaleError,
   unwrapTransfer,
   type ClientMessage,
   type ErrorCode,
@@ -152,6 +153,8 @@ export function createDispatcher<M extends { [K in keyof M]: RequestSpec }>(
     } catch (error) {
       if (error instanceof CancelledError) {
         fail(job.id, 'cancelled', error.message);
+      } else if (error instanceof StaleError) {
+        fail(job.id, 'superseded', error.message);
       } else {
         fail(job.id, 'failed', error instanceof Error ? error.message : String(error));
       }

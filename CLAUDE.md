@@ -8,8 +8,10 @@ Guidance for Claude Code when working in this repository.
 files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
 changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
 
-**Current state: M0 (scaffolding).** The app runs end to end - two files in, a fresh worker per comparison,
-progress, cancel - but only compares **bytes** (`core/diff/bytes.ts`); no format is parsed yet. Follow the stack
+**Current state: M1 (text diff).** Any two text files (or pasted text) are compared line by line with a word
+diff inside changed lines, shown in a windowed side-by-side / unified view with folding, change navigation, search,
+a keyboard cursor, horizontal scrolling, an overview ruler, a line detail panel and a "changed values" list. Binary files and files above the hard limit fall back to a byte comparison
+(`core/diff/bytes.ts`). No structured format (CSV, JSON, ...) is parsed yet. Follow the stack
 and layout below; if a decision here turns out to be wrong, change this file in the same commit. The order of
 work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 
@@ -43,20 +45,27 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 ## Stack
 
 - **TypeScript** (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), **Vite**, **React**,
-  **npm**, Node.js 24 (`.nvmrc`). Imports use explicit `.ts` / `.tsx` extensions.
+  **npm**, Node.js 24 (`.nvmrc`). Imports use explicit `.ts` / `.tsx` extensions. `erasableSyntaxOnly`: no enums,
+  namespaces or constructor parameter properties, so Node runs `core/` directly (type stripping, see `bench/`).
 - **Vitest** for unit tests (`*.test.ts` next to the code, Node environment), **Playwright** (Chromium) for
   end-to-end tests in `e2e/` against the production build, ESLint (flat config) + Prettier (120 columns, single
   quotes; Markdown is formatted by hand and excluded).
 - No runtime dependencies besides React yet - every library below is added in the milestone that needs it.
 - Libraries (initial choice, all permissively licensed):
-  - text: `diff` (jsdiff) - line diff, then word diff inside changed lines
+  - text: **own diff** in `core/diff/sequence.ts` (not jsdiff): lines are interned to `Int32Array` ids, then
+    prefix / suffix trimming, patience anchors (lines unique in both files) and Myers' middle snake between them,
+    without recursion and with a **work budget** - a region that exceeds it becomes one replace block and the
+    result is marked inexact. jsdiff works on strings / arrays of strings, recurses and can only give up as a whole
+    (`timeout` returns nothing), and it can't checkpoint for the worker queue. Word diff inside a changed line
+    (`core/diff/text/words.ts`) uses the same sequence diff on tokens.
   - JSON5: `json5`
   - XML: `fast-xml-parser` - runs in a worker (`DOMParser` is **not** available in Web Workers)
   - CSV / TSV: `papaparse` (MIT) - runs in a worker, streaming, delimiter detection
   - Excel: `exceljs` (MIT). Note: the SheetJS community edition on the npm registry is outdated; current versions are
     only published on SheetJS' own CDN - don't add it without discussing that first.
-  - text view: CodeMirror 6 with `@codemirror/merge` for small files; an own windowed diff view for large files
-    (see "Streaming view")
+  - text view: an own windowed diff view for every size (see "Streaming view"). CodeMirror 6 with
+    `@codemirror/merge` for small files is an **open question** (editing, search, syntax highlighting vs. a second
+    view to maintain; it also needs `style-src` checks under our CSP) - not added.
   - charts: Apache ECharts (Apache-2.0, canvas, tree-shaken via `echarts/core`); small custom canvas drawings for
     the overview ruler and the moves view
   - reformat: own token-based lexers / pretty-printers in `core/reformat` (see below), no parse-and-stringify
@@ -77,7 +86,7 @@ npm run typecheck
 npm run lint           # eslint + prettier --check
 npm run format         # prettier --write
 npm run licenses:check # license allow-list check without building
-npm run bench          # (from M1) large synthetic files, time and peak memory per format
+npm run bench          # text diff: generated files of 1-150 MiB, time and retained memory (npm run bench -- 50)
 ```
 
 Before pushing: `npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` - the same
@@ -94,10 +103,13 @@ file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> ana
 src/
   core/                 # framework-free, no DOM: runs in the worker, in tests and (later) in a CLI
     model/              # TaskContext (checkpoint / progress / cancel); later Lines, Tree, Table, Change, DiffOptions
-    formats/            # one module per format: text, csv, json, json5, xml, xlsx -> model
+    formats/            # one module per format -> model; text/: decoding (BOM, UTF-8, windows-1252), line splitting
     reformat/           # lexers + pretty-printers / canonicalizers for the text view
     normalize/          # ignore paths, case, whitespace, number formats, array matching
-    diff/               # bytes (M0); textDiff, treeDiff, tableDiff -> Change[]
+    diff/               # bytes, sequence (the line / token diff); text/: compare, word diff, layout (rows, folds,
+                        #   ruler, navigation, line <-> row), search, changes (the "changed values" list);
+                        #   later treeDiff, tableDiff -> Change[]
+    limits.ts           # soft / hard size limits per format (measured with bench/)
     analyze/            # aggregates for the views: patterns, schema, stats, heatmap / ruler data
     export/             # JSON, CSV, JSON Patch (RFC 6902)
   worker/               # owns the data, parses + diffs, answers page requests, posts progress
@@ -106,7 +118,9 @@ src/
     client.ts           # UI side: typed requests as promises, progress callbacks, cancel, terminate
     handlers.ts         # request type -> core function
     main.ts             # worker entry (started inline, see principle 1)
-  ui/                   # React: file input (drag & drop), comparison state, pages (hash routing: #/licenses)
+  ui/                   # React: file input (drag & drop, paste), options, comparison state, pages (#/licenses)
+    text/               # text result: summary, TextDiffView (windowed rows), DiffRow, Ruler, LineDetail,
+                        #   SearchBar, ChangesList; useWindowedList / usePages (windowing + page cache, shared)
 e2e/                    # Playwright tests against the production build (privacy / CSP, end to end)
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
@@ -194,7 +208,7 @@ V8, far away):
    iOS Safari, kill tabs far earlier. Never hold more copies than needed. **Excel is the worst case**: an `.xlsx`
    is a zip, 50 MB can unpack to 500 MB+ of XML, and ExcelJS creates one object per cell.
 2. **Diff complexity.** Myers line diff is O(N*D): fine for large files with few differences, endless for large
-   files that mostly differ - always pass jsdiff's `timeout` / `maxEditLength` and fall back to a coarser result.
+   files that mostly differ - the sequence diff has a work budget and falls back to a coarser (inexact) result.
    LCS on arrays is O(n*m) - never on large arrays; match by key or by hash instead (linear).
 3. **Rendering.** Never put the whole file into the DOM: views are virtualized and windowed (see "Streaming
    view"), unchanged regions collapsed and expanded lazily.
@@ -213,19 +227,53 @@ Rules:
 - **Explicit limits per format**: a soft limit (warning, the user may continue) and a hard limit (refused) per
   format, with a message that offers a way out ("compare as text", "choose a key column", ...). Never let the tab
   run out of memory silently. The numbers live in one place in `core/` and are set by measuring, not guessing.
-- **Benchmarks**: `bench/` generates synthetic files of 1 / 10 / 50 / 100 MB per format (few and many differences)
-  and measures time and peak memory (`npm run bench`). Re-run it when changing a parser or a diff algorithm, and
-  adjust the limits from the results. Generated files go to `bench/out/` (git-ignored), only the generators are
-  committed.
+- **Benchmarks**: `bench/` generates synthetic files per format (few and many differences, and a worst case) and
+  measures time and retained memory (`npm run bench`, Node with type stripping, importing `src/core` directly).
+  Re-run it when changing a parser or a diff algorithm, and adjust the limits from the results. Files are generated
+  in memory; if a generator ever writes files, they go to `bench/out/` (git-ignored).
+- **Text, measured** (M1; Node 24 and Chromium on a desktop): soft limit **25 MiB**, hard limit **150 MiB** per
+  file (`core/limits.ts`). Two 150 MiB files: read ~2 s, diff ~6 s (also in the worst case, thanks to the budget),
+  ~300 MiB kept in the worker (about one byte per byte of input for ASCII text; non-Latin-1 text needs about
+  twice that). Chromium: two 140 MiB files ~7 s to the first rows, jumping to a change ~50 ms. Above the hard
+  limit the files are compared byte by byte.
 
 ### Streaming view
 
 - **The worker owns the data, the UI requests pages**: lines of the text diff, children of a tree node, rows /
   columns of a table - and gets exactly that slice with its diff annotations. Scrolling, expanding and ruler jumps
   are requests. The UI keeps the visible window plus a small cache.
-- **Two text-view modes**: CodeMirror keeps the whole document on the main thread, so it is used only below a
-  measured size threshold; above it, an own windowed diff view fed by the worker (search in the worker) and a
-  "changes only" view (hunks + context, loaded hunk by hunk). Both modes share decorations and shortcuts.
+- **The text view** (`ui/text/TextDiffView.tsx`) is one windowed view for every size: the worker builds a
+  `TextLayout` (rows of the current mode, folds, expanded blocks) and answers `rows` / `ruler` / `navigate` /
+  `lineDetail`; the UI keeps a row cache per layout (a new layout id starts a new cache) and renders only the
+  visible rows. Fixed row height (20 px, `ROW_HEIGHT` = `.row` in CSS), a sticky viewport and a spacer; above
+  ~8 M px the scrollbar is scaled (browsers cap element heights). "Changes only" is the default (3 lines of
+  context, folds expand on click), "Show all lines" disables folding. Rows cut lines at 1,000 characters; the
+  line detail panel shows up to 200,000 with the word diff.
+- **Horizontal scrolling** is one shared offset for the text columns (`--scroll-x` on the rows, line numbers stay):
+  a scrollbar under the diff, horizontal / shift+wheel and `←` / `→`. Its range comes from the longest line
+  (`TextSideInfo.longestLine`, capped at the row cut) and the widest rendered row.
+- **Keyboard**: the diff has a cursor row (`↑` `↓` PgUp PgDn Home End; Enter opens a fold or the line detail, which
+  then follows the cursor; Esc closes it); `n` / `p` jump between changes, `/` or Ctrl+F (inside the diff) focus
+  the search, Enter / Shift+Enter or F3 / Shift+F3 step through hits. Browser find can't see unrendered rows -
+  that's why Ctrl+F is taken over inside the diff.
+- **Search** runs in the worker (`core/diff/text/search.ts`): plain text, optionally case-sensitive, over both
+  files. Hits are kept as typed arrays in diff order - block, line offset, side - so they don't depend on the
+  layout: "hit k of N" stays the same when folds open; an unchanged line counts once. The order inside a replaced
+  block follows the view mode (side by side: A1 B1 A2 B2; unified: A1 A2 B1 B2). A hit inside a fold expands it.
+  Highlighting the matches in the visible rows happens in the UI (`ui/text/highlight.ts`, same matching rules).
+  No regular expressions: a catastrophic pattern would block the worker in one uninterruptible call.
+- **"Changed values"** (`ChangesList`, below the diff): one line per change with its kind (modified / removed /
+  added - the same words as the summary), its line ranges and only the changed words plus a little context
+  (`core/diff/text/changes.ts`), windowed and paged like the diff. Filter chips show the count per kind and filter
+  the list in the worker; a change keeps its number in every filter. Clicking one shows it in the diff, and the
+  current change is highlighted there.
+- **Inputs**: one box per side - paste or type text into it, or drop a file onto it ("Choose a file…" below it
+  does the same). A chosen file replaces the text box until "Remove file"; the text is kept meanwhile. The slot
+  state (`SlotState` in `ui/inputs.ts`: mode, file and text) lives in `ComparePage`, so "swap" swaps whole sides.
+  Empty text counts as no input. Only file drags are intercepted; dragging selected text into the box works as
+  usual. e2e tests set files with `chooseFile` (`e2e/helpers.ts`, the hidden input labelled "File for side A/B").
+- If CodeMirror is added for small files (open question, see "Stack"), it shares decorations and shortcuts with
+  the own text view.
 - **Progressive results**: changes are posted in throttled batches (at most every ~100 ms); counts, ruler and
   pattern groups fill in live. Results that can change until both sides are read (removed vs. moved in a keyed
   diff) are marked provisional.
@@ -247,8 +295,11 @@ map from type to params and result; client and dispatcher are typed from it:
 
 ```ts
 type DeltasticRequests = {
-  compare: { params: { a: Blob; b: Blob }; result: BytesComparison };
-  // from M1: lines / children / rows (page requests), each with a `key` per view
+  compare: { params: { a: Blob; b: Blob; options: TextDiffOptions }; result: CompareResult };   // work
+  layout: { params: { mode; context; expanded }; result: LayoutInfo };    // page: rebuilds rows, new layoutId
+  rows: { params: { layoutId; from; count }; result: { from; rows: Row[] } };   // page, key 'rows'
+  ruler / navigate / lineDetail / changeRow / changes / searchHit: ...   // page
+  search: { params: { query; caseSensitive }; result: { searchId; total } };    // work, key 'search'
 };
 
 type ClientMessage =                                  // UI -> worker
@@ -259,7 +310,7 @@ type WorkerMessage =                                  // worker -> UI; every req
   | { kind: 'response'; id: number; result: unknown }
   | { kind: 'error'; id: number; code: 'superseded' | 'cancelled' | 'failed'; message: string }
   | { kind: 'progress'; id: number; phase: string; done: number; total: number };
-  // from M1: { kind: 'changes'; batch; provisional } - throttled
+  // later (tree / table diff): { kind: 'changes'; batch; provisional } - throttled
 ```
 
 - **A new request type** = an entry in `DeltasticRequests` + a handler in `handlers.ts` with a priority: `page`
@@ -277,7 +328,9 @@ type WorkerMessage =                                  // worker -> UI; every req
 - **Long-running work runs in chunks.** A worker is single-threaded too: parsing, diffing and analysis must process
   bounded chunks and yield to the queue between them (e.g. via a `MessageChannel` tick), or page requests wait
   until the diff is done. A step that can't be chunked is a design bug.
-- **Progress (and from M1 change batches) is throttled** in one place (at most every ~100 ms, the final report is
+- **Requests for an old layout fail as `superseded`** (`StaleError` in `handlers.ts`): a `rows` request that races a
+  view switch is dropped, not answered with rows of the wrong layout.
+- **Progress (and later change batches) is throttled** in one place (at most every ~100 ms, the final report is
   always sent); large results use transferables (`withTransfer(value, buffers)`).
 - A comparison is cancelled with `worker.terminate()` (frees all memory); `cancel` only stops a single request.
   Every comparison runs in a fresh worker.

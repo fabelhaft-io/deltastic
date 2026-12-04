@@ -3,7 +3,7 @@
  * (see vite.config.ts) - one fresh worker per comparison.
  */
 import { createDispatcher } from './dispatcher.ts';
-import { handlers } from './handlers.ts';
+import { createHandlers } from './handlers.ts';
 import type { ClientMessage, WorkerMessage } from './protocol.ts';
 
 /** The parts of the worker scope used here (the project compiles against the DOM lib, not the WebWorker lib). */
@@ -13,5 +13,5 @@ interface WorkerScope {
 }
 
 const scope = self as unknown as WorkerScope;
-const dispatcher = createDispatcher(handlers, (message, transfer = []) => scope.postMessage(message, transfer));
+const dispatcher = createDispatcher(createHandlers(), (message, transfer = []) => scope.postMessage(message, transfer));
 scope.addEventListener('message', (event) => dispatcher.receive(event.data));

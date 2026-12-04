@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { splitLines } from '../../formats/text/lines.ts';
+import type { TextFile } from '../../formats/text/read.ts';
+import { immediateContext } from '../../model/task.ts';
+import { ChangeList, compactParts } from './changes.ts';
+import { compareTextFiles, DEFAULT_TEXT_DIFF_OPTIONS } from './compare.ts';
+import { TextLayout, type LayoutOptions } from './layout.ts';
+import { TextSearch } from './search.ts';
+
+function textFile(text: string): TextFile {
+  const { lines, eols } = splitLines(text);
+  return { encoding: 'utf-8', bom: false, lines, eols, sizeBytes: text.length };
+}
+
+const compare = (a: string, b: string) =>
+  compareTextFiles(textFile(a), textFile(b), DEFAULT_TEXT_DIFF_OPTIONS, immediateContext());
+
+const layoutOf = (comparison: Awaited<ReturnType<typeof compare>>, options: Partial<LayoutOptions> = {}) =>
+  new TextLayout(comparison, { mode: 'split', context: 3, expanded: new Set(), ...options });
+
+const numbered = (count: number, change: (i: number) => string = (i) => `line ${i + 1}`) =>
+  Array.from({ length: count }, (_, i) => change(i)).join('\n') + '\n';
+
+describe('TextLayout positions', () => {
+  // 20 lines, line 10 changed: fold(1-6) 7 8 9 ~10 11 12 13 fold(14-20)
+  const a = numbered(20);
+  const b = numbered(20, (i) => (i === 9 ? 'line ten' : `line ${i + 1}`));
+
+  it('maps lines to rows, folded lines to their fold', async () => {
+    const layout = layoutOf(await compare(a, b));
+    expect(layout.rowOf(0, 2, 'a')).toEqual({ row: 0, folded: 0 });
+    expect(layout.rowOf(0, 7, 'a')).toEqual({ row: 2, folded: null });
+    expect(layout.rowOf(1, 0, 'b')).toEqual({ row: 4, folded: null });
+    expect(layout.rowOf(2, 1, 'a')).toEqual({ row: 6, folded: null });
+    expect(layout.rowOf(2, 5, 'b')).toEqual({ row: 8, folded: 2 });
+  });
+
+  it('maps rows back to positions', async () => {
+    const layout = layoutOf(await compare(a, b));
+    expect(layout.positionAt(0)).toEqual({ block: 0, offset: 0, side: 'a' });
+    expect(layout.positionAt(2)).toEqual({ block: 0, offset: 7, side: 'a' });
+    expect(layout.positionAt(6)).toEqual({ block: 2, offset: 1, side: 'a' });
+    expect(layout.positionAt(-1).block).toBe(-1);
+    expect(layout.positionAt(1000).block).toBe(3);
+  });
+
+  it('separates the sides of a replaced block in unified mode', async () => {
+    const layout = layoutOf(await compare(a, b), { mode: 'unified' });
+    expect(layout.rowOf(1, 0, 'a').row).toBe(4);
+    expect(layout.rowOf(1, 0, 'b').row).toBe(5);
+    expect(layout.positionAt(5)).toEqual({ block: 1, offset: 0, side: 'b' });
+  });
+
+  it('finds the row of a change by number', async () => {
+    const layout = layoutOf(await compare(a, b));
+    expect(layout.changeRow(1)).toBe(4);
+    expect(layout.changeRow(2)).toBeNull();
+  });
+});
+
+describe('TextSearch', () => {
+  const a = 'apple\nbanana\ncherry\ndate\n';
+  const b = 'apple\nBANANA split\ncherry\nfig\n';
+
+  it('finds lines in both files, equal lines once', async () => {
+    const comparison = await compare(a, b);
+    const search = await TextSearch.run(comparison, 'e', true, immediateContext());
+    expect(search.total).toBe(3);
+    expect(search.hit(0, 'split')).toMatchObject({ side: 'both', a: 0, b: 0 });
+    expect(search.hit(1, 'split')).toMatchObject({ side: 'both', a: 2, b: 2 });
+    expect(search.hit(2, 'split')).toMatchObject({ side: 'a', a: 3, b: null, total: 3 });
+    expect(search.hit(3, 'split')).toBeNull();
+  });
+
+  it('ignores case unless asked not to', async () => {
+    const comparison = await compare(a, b);
+    expect((await TextSearch.run(comparison, 'AN', false, immediateContext())).total).toBe(2);
+    expect((await TextSearch.run(comparison, 'an', true, immediateContext())).total).toBe(1);
+    expect((await TextSearch.run(comparison, '', false, immediateContext())).total).toBe(0);
+  });
+
+  it('orders the hits of a replaced block by view mode', async () => {
+    const comparison = await compare('start\nx1\nx2\nend\n', 'start\ny1 x\ny2 x\nend\n');
+    const search = await TextSearch.run(comparison, 'x', true, immediateContext());
+    const order = (mode: 'split' | 'unified') =>
+      [0, 1, 2, 3].map((i) => {
+        const hit = search.hit(i, mode);
+        return `${hit?.side}${hit?.offset}`;
+      });
+    expect(order('split')).toEqual(['a0', 'b0', 'a1', 'b1']);
+    expect(order('unified')).toEqual(['a0', 'a1', 'b0', 'b1']);
+  });
+
+  it('finds the next and previous hit from a position', async () => {
+    const comparison = await compare(a, b);
+    const search = await TextSearch.run(comparison, 'e', true, immediateContext());
+    const layout = layoutOf(comparison);
+    // rows: apple, banana|BANANA split, cherry, date|fig
+    expect(search.find(layout.positionAt(1), 'next', 'split')).toBe(1);
+    expect(search.find(layout.positionAt(1), 'previous', 'split')).toBe(0);
+    expect(search.find(layout.positionAt(2), 'next', 'split')).toBe(1);
+    expect(search.find(layout.positionAt(4), 'next', 'split')).toBeNull();
+    expect(search.find(layout.positionAt(-1), 'previous', 'split')).toBeNull();
+  });
+});
+
+describe('ChangeList', () => {
+  it('lists every change with short snippets', async () => {
+    const a = '  {\n    "name": "Product 10", "price": 30, "active": true },\n  keep\n  gone\n';
+    const b = '  {\n    "name": "Product 10", "price": 31, "active": true },\n  keep\n';
+    const list = new ChangeList(await compare(a, b));
+    expect(list.count).toBe(2);
+    const [first, second] = await list.page(0, 10);
+    expect(first).toMatchObject({ number: 1, kind: 'replace', aStart: 1, aEnd: 2, bStart: 1, bEnd: 2 });
+    expect(first?.a?.map((part) => part.text).join('')).toBe('…"Product 10", "price": 30, "active": true },');
+    expect(first?.b?.find((part) => part.changed)?.text).toBe('31');
+    expect(second).toMatchObject({ number: 2, kind: 'delete', b: null, a: [{ text: 'gone', changed: false }] });
+    expect(await list.page(5, 10)).toEqual([]);
+  });
+
+  it('cuts long unchanged runs around the changed words', () => {
+    const long = 'x'.repeat(100);
+    const parts = compactParts(
+      [
+        { text: long, changed: false },
+        { text: 'A', changed: true },
+        { text: long, changed: false },
+        { text: 'B', changed: true },
+        { text: long, changed: false },
+      ],
+      5,
+    );
+    expect(parts.map((part) => (part.gap ? '…' : part.text)).join('')).toBe('…xxxxxAxxxxx…xxxxxBxxxxx…');
+  });
+});
