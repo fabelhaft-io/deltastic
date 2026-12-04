@@ -81,6 +81,7 @@ src/
     analyze/            # aggregates for the views: patterns, schema, stats, heatmap / ruler data
     export/             # JSON, CSV, JSON Patch (RFC 6902)
   worker/               # Web Worker entry: owns the data, parses + diffs, answers page requests, posts progress
+    protocol.ts         # message types shared by UI and worker (see "Worker protocol")
   ui/                   # React: file input (drag & drop, paste), options, views
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
@@ -207,6 +208,43 @@ Rules:
 - **Index mode** (planned, only if benchmarks call for it): keep offsets + hashes instead of content - per line for
   text, per node (path, byte range, subtree hash from a streaming lexer) for JSON / XML - and read details with
   `file.slice(start, end)` only for display.
+
+### Worker protocol
+
+Plain `postMessage` with an own typed protocol - **no Comlink**. The protocol *is* the streaming design: dropping
+stale page requests, priorities, throttled batches and the cost of every message (copied vs. transferred) must be
+explicit, not hidden behind RPC proxies. Messages are plain data, so the handlers are testable without a worker
+and reusable with Node `worker_threads` (CLI).
+
+`src/worker/protocol.ts` holds the message types, shared by UI and worker:
+
+```ts
+type Request =
+  | { id: number; type: 'compare'; a: File; b: File; options: DiffOptions }
+  | { id: number; type: 'lines'; view: ViewId; from: number; count: number }
+  | { id: number; type: 'children'; view: ViewId; path: string; from: number; count: number }
+  | { id: number; type: 'rows'; view: ViewId; sheet: string; from: number; count: number }
+  | { id: number; type: 'cancel'; target: number };
+
+type Event =
+  | { type: 'response'; id: number; data: unknown }
+  | { type: 'progress'; phase: Phase; done: number; total: number }
+  | { type: 'changes'; batch: ChangeBatch; provisional: boolean }
+  | { type: 'error'; id?: number; message: string };
+```
+
+- **UI side**: a small typed client - `request(...)` returns a promise, `on('changes' | 'progress', ...)`
+  subscribes. **Worker side**: one dispatcher and a work queue.
+- **Stale requests are dropped**: a newer page request for the same view replaces any older one that hasn't been
+  answered yet (fast scrolling sends dozens; only the last one matters). Its promise rejects with a "superseded"
+  error the UI ignores.
+- **Page requests beat the running diff**: the queue serves pending page requests first.
+- **Long-running work runs in chunks.** A worker is single-threaded too: parsing, diffing and analysis must process
+  bounded chunks and yield to the queue between them (e.g. via a `MessageChannel` tick), or page requests wait
+  until the diff is done. A step that can't be chunked is a design bug.
+- **Change batches are throttled** in one place (at most every ~100 ms) and use transferables for large payloads.
+- A comparison is cancelled with `worker.terminate()` (frees all memory); `cancel` only stops a single request.
+  Every comparison runs in a fresh worker.
 
 ## Hosting & release
 
