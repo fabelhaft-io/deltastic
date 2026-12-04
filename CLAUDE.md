@@ -4,12 +4,13 @@ Guidance for Claude Code when working in this repository.
 
 ## What this project is
 
-`deltastic` is an open-source, **browser-only** diff tool for **text, JSON, JSON5, XML and Excel (`.xlsx`)**
+`deltastic` is an open-source, **browser-only** diff tool for **text, CSV / TSV, JSON, JSON5, XML and Excel (`.xlsx`)**
 files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
 changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
 
 **Current state: documentation only.** No code is scaffolded yet. When scaffolding, follow the stack and layout
-below; if a decision here turns out to be wrong, change this file in the same commit.
+below; if a decision here turns out to be wrong, change this file in the same commit. The order of work is in
+`PLAN.md` (local, git-ignored - it may not exist in every clone).
 
 ## Principles (don't break these)
 
@@ -36,8 +37,11 @@ below; if a decision here turns out to be wrong, change this file in the same co
   - text: `diff` (jsdiff) - line diff, then word diff inside changed lines
   - JSON5: `json5`
   - XML: `fast-xml-parser` - runs in a worker (`DOMParser` is **not** available in Web Workers)
+  - CSV / TSV: `papaparse` (MIT) - runs in a worker, streaming, delimiter detection
   - Excel: `exceljs` (MIT). Note: the SheetJS community edition on the npm registry is outdated; current versions are
     only published on SheetJS' own CDN - don't add it without discussing that first.
+  - text view: CodeMirror 6 with `@codemirror/merge` (virtualized)
+  - reformat: own token-based lexers / pretty-printers in `core/reformat` (see below), no parse-and-stringify
   - tree diff: own implementation in `core/diff` (needs our normalization options and path format);
     `jsondiffpatch` is fine for inspiration or rendering, but the change model is ours.
 
@@ -57,13 +61,15 @@ npm run lint
 
 ```
 file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> views / export
+                                 \-> (reformat) -> text diff ----------------------/
 ```
 
 ```
 src/
   core/                 # framework-free, no DOM: runs in the worker, in tests and (later) in a CLI
     model/              # Lines, Tree, Workbook/Table, Change, DiffOptions
-    formats/            # one module per format: text, json, json5, xml, xlsx -> model
+    formats/            # one module per format: text, csv, json, json5, xml, xlsx -> model
+    reformat/           # lexers + pretty-printers / canonicalizers for the text view
     normalize/          # ignore paths, case, whitespace, number formats, array matching
     diff/               # textDiff, treeDiff, tableDiff -> Change[]
     export/             # JSON, CSV, JSON Patch (RFC 6902)
@@ -79,11 +85,12 @@ bench/                  # generators for large synthetic files + time / memory m
 
 ### Model
 
-- Three shapes: **Lines** (text), **Tree** (JSON, JSON5, XML), **Workbook** -> **Table** per sheet (Excel).
+- Three shapes: **Lines** (text), **Tree** (JSON, JSON5, XML), **Table** (CSV / TSV; Excel: a **Workbook** with one
+  Table per sheet).
 - A change: `{ path, kind: 'added' | 'removed' | 'changed' | 'moved', oldValue?, newValue? }`.
 - **Paths are JSON Pointers** (RFC 6901) for trees, so the JSON Patch export needs no translation. The UI may
   render them more readably (`$.items[3].price`, XPath-like for XML). Tables use
-  `/<sheet>/<row key>/<column header>`.
+  `/<sheet>/<row key>/<column header>` (CSV without the sheet).
 
 ### Format rules
 
@@ -98,8 +105,25 @@ bench/                  # generators for large synthetic files + time / memory m
 - **Excel**: sheets matched by name; one header row (configurable); rows matched by key column(s) chosen by the
   user, by position otherwise; columns matched by header. Compare displayed values by default, formulas as an
   option; dates as ISO strings; formatting is ignored. Only `.xlsx` for now (no `.xls` / `.ods`).
+- **CSV / TSV**: delimiter, header row and encoding detected, overridable; then the same rules as an Excel sheet.
 - **Text**: UTF-8 by default, honour a BOM; optional ignore whitespace / case / line endings. Any file, including
   the structured ones, can be compared as text.
+
+### Reformat (text view)
+
+Line diffs fail on minified files (one line) and on formatting differences. **Reformat** formats both sides with
+identical settings before the line diff, so each change lands on its own line:
+
+- **Pretty-print**: re-indent only, content untouched. **Token-based** (a lexer, no parse): linear, works on
+  50 MB, keeps numbers, escapes, duplicate keys and JSON5 comments exactly as written.
+- **Canonical**: pretty-print plus normalization (JSON: sorted keys, unified number notation and escapes; XML:
+  sorted attributes, `<a/>` = `<a></a>`). Needs a parse, so format limits apply. Never sorts arrays or sibling
+  elements.
+- XML: option one attribute per line; never touches whitespace in mixed content or under `xml:space="preserve"`.
+- CSV: one record per line (quoted newlines escaped), options aligned columns / one field per line. XLSX: sheets
+  rendered as TSV.
+- Minified input is detected and Reformat suggested. A banner states what was applied; line numbers refer to the
+  formatted text. A syntax error never blocks the comparison: show it and fall back to the raw text diff.
 
 ## Limits & performance
 
@@ -146,7 +170,6 @@ Rules:
 
 ## Not now (roadmap)
 
-- CSV / TSV (a Table without a workbook - cheap once Excel works).
 - More than two versions (history of one record over time) and database sources such as SQL Server temporal
   tables. These need a server and must not go into this browser app (principle 1): if they come, they come as a
   separate, optional component that reuses `core/`.

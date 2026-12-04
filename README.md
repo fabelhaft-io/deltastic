@@ -1,6 +1,6 @@
 # deltastic
 
-Compare two files in your browser - **text, JSON, JSON5, XML and Excel** - and see what actually changed:
+Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - and see what actually changed:
 not just which lines differ, but which keys, elements and cells.
 
 > **Status: early development.** There is no usable version yet. This README describes what the tool is
@@ -34,10 +34,19 @@ browser's developer tools instead of taken on trust. There is no tracking and no
 | JSON                | tree (key order never matters)       | ignore paths, match arrays by position / as a set / by a key field       |
 | JSON5               | tree, same as JSON                   | same as JSON; comments and formatting are not compared                   |
 | XML                 | tree of elements and attributes      | ignore paths, whitespace, namespaces, match repeated elements by a key   |
+| CSV / TSV           | table                                | delimiter, header row, key column(s) to match rows                       |
 | Excel (`.xlsx`)     | one table per sheet                  | header row, key column(s) to match rows, compare values or formulas      |
 
 - JSON and JSON5 can be compared with each other (both become the same tree).
-- Every file can also be compared as plain text.
+- Every file can also be compared as plain text - with **Reformat** (below).
+
+## Reformat: readable text diffs for minified files
+
+Most diff tools give up on minified JSON or XML: the whole file is one line, so "line 1 changed" is all you get.
+deltastic can **reformat both files with identical settings** before comparing them - pretty-printed, or
+*canonical* (keys and attributes sorted, number and escape notation unified) - so every change lands on its own
+line, and files that only differ in formatting show no differences at all. Works for JSON, JSON5, XML and CSV;
+minified files are detected automatically.
 
 ## Views (planned)
 
