@@ -8,11 +8,11 @@ Guidance for Claude Code when working in this repository.
 files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
 changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
 
-**Current state: M1 (text diff) and M2 in progress (Reformat).** Any two text files (or pasted text) are compared
+**Current state: M1 (text diff) and M2 (Reformat).** Any two text files (or pasted text) are compared
 line by line with a word diff inside changed lines, shown in a windowed side-by-side / unified view with folding,
 change navigation, search, a keyboard cursor, horizontal scrolling, an overview ruler, a line detail panel and a
-"changed values" list. JSON, JSON5 and XML can be reformatted (pretty-printed or canonical) before the line diff;
-CSV is not yet. Binary files and files above the hard limit fall back to a byte comparison
+"changed values" list. JSON, JSON5, XML and CSV / TSV can be reformatted (pretty-printed, canonical, or for CSV
+normalized in one of three layouts) before the line diff. Binary files and files above the hard limit fall back to a byte comparison
 (`core/diff/bytes.ts`). No structural diff (tree, table) exists yet. Follow the stack
 and layout below; if a decision here turns out to be wrong, change this file in the same commit. The order of
 work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
@@ -89,7 +89,7 @@ npm run lint           # eslint + prettier --check
 npm run format         # prettier --write
 npm run licenses:check # license allow-list check without building
 npm run bench          # text diff: generated files of 1-150 MiB, time and retained memory (npm run bench -- 50)
-npm run bench:reformat # Reformat: minified JSON / XML, pretty and canonical (npm run bench:reformat -- 100)
+npm run bench:reformat # Reformat: minified JSON / XML (pretty, canonical), CSV (each layout); -- 100 for 100 MiB
 ```
 
 Before pushing: `npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` - the same
@@ -176,10 +176,11 @@ identical settings before the line diff, so each change lands on its own line:
 - Minified input is detected and Reformat suggested. A banner states what was applied; line numbers refer to the
   formatted text. A syntax error never blocks the comparison: show it and fall back to the raw text diff.
 
-How it is built (JSON, JSON5, XML; CSV follows):
+How it is built:
 
-- **Detection** (`core/formats/detect.ts`): a known extension wins (`.jsonl` / `.ndjson` stay text), else the
-  first characters (`{`, `[` followed by a JSON value, `<` + a tag; HTML is not XML). An empty side takes the
+- **Detection** (`core/formats/detect.ts`): a known extension wins (`.jsonl` / `.ndjson` stay text, `.tsv` is
+  CSV), else the first characters (`{`, `[` followed by a JSON value, `<` + a tag; HTML is not XML), else CSV if
+  there are 3+ lines and one of `,` `;` tab `|` gives 80 % of the records the same field count (2+). An empty side takes the
   other side's format. Both sides must have the same format (JSON + JSON5 read as JSON5), unless one is chosen.
 - **Modes** (`core/reformat/prepare.ts`, `ReformatSettings`, the same for both sides): `auto` (default) pretty-
   prints only if a side **looks minified** (its first line is over 1000 characters, or it is one line of more than
@@ -204,9 +205,18 @@ How it is built (JSON, JSON5, XML; CSV follows):
   its end tag. Canonical: attributes sorted (namespace declarations first), `"` quotes, character references and
   the five predefined entities decoded and re-escaped minimally (unknown entities kept), CDATA as escaped text,
   `<a></a>` -> `<a/>`. No DTD processing, so no entity expansion (billion laughs can't happen).
+- **CSV / TSV** (`core/reformat/csv.ts`): own streaming RFC 4180 tokenizer (Papa Parse is for the table model in
+  M5), lenient like spreadsheet programs; the only error is a quoted field that never ends. The delimiter is
+  detected per side, both sides are written with A's, quoted only where needed. Line breaks inside fields become
+  `⏎`, so a record is always one line. Layouts (`csvLayout`): `records` (one per line), `aligned` (columns padded
+  to the widest value of **both** sides, at most 40, so equal records stay equal lines; needs all records, limited
+  like canonical), `fields` (`name: value` per line, the first field of a record unindented, names from a header
+  row if the first row looks like one, else `column N`) - a changed cell is exactly one changed line. In auto mode
+  CSV is normalized when a side has line breaks inside quoted fields or the delimiters differ. CSV has no
+  canonical form; rows are never sorted (matching rows by key is the table view's job).
 - **UI**: a "Reformat" group in the options (mode, format, indent, XML attributes per line); changing it re-runs
-  the comparison. A banner above the diff states what was applied, the notes, and offers "Download formatted A /
-  B" (the worker's lines as a Blob, LF line breaks).
+  the comparison. A banner above the diff states what was applied and why, the notes (once if both sides say the
+  same), and offers "Download formatted A / B" (the worker's lines as a Blob, LF line breaks).
 
 ### Visualizations
 
@@ -266,9 +276,10 @@ Rules:
   measures time and retained memory (`npm run bench`, Node with type stripping, importing `src/core` directly).
   Re-run it when changing a parser or a diff algorithm, and adjust the limits from the results. Files are generated
   in memory; if a generator ever writes files, they go to `bench/out/` (git-ignored).
-- **Reformat, measured** (M2; Node 24): 50 MiB of minified JSON pretty-printed in ~2 s (5.5 M lines, ~240 MiB
-  kept), canonical ~4 s; XML ~2.6 s / ~4 s (3.2 M lines, ~160 MiB). Pretty-printing streams, so the text limits
-  apply; canonical is limited to 25 MiB per file.
+- **Reformat, measured** (M2; Node 24, `npm run bench:reformat`): 50 MiB of minified JSON pretty-printed in
+  ~2 s (5.5 M lines, ~240 MiB kept), canonical ~3.5 s; XML ~2.4 s / ~3.2 s (3.2 M lines, ~160 MiB); CSV ~1.3 s
+  per record or field per line, ~1.9 s aligned. Pretty-printing streams, so the text limits apply; canonical and
+  aligned CSV are limited to 25 MiB per file.
 - **Text, measured** (M1; Node 24 and Chromium on a desktop): soft limit **25 MiB**, hard limit **150 MiB** per
   file (`core/limits.ts`). Two 150 MiB files: read ~2 s, diff ~6 s (also in the worst case, thanks to the budget),
   ~300 MiB kept in the worker (about one byte per byte of input for ASCII text; non-Latin-1 text needs about

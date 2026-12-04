@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FORMAT_NAMES, type TextFormat } from '../../core/formats/detect.ts';
-import type { ReformatInfo } from '../../core/reformat/prepare.ts';
+import type { CsvLayout } from '../../core/reformat/csv.ts';
+import type { CsvInfo, ReformatInfo } from '../../core/reformat/prepare.ts';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { messageOf } from './requests.ts';
@@ -28,7 +29,10 @@ export function ReformatNotice({ client, info, names }: ReformatNoticeProps) {
     const formatA = detected.a && FORMAT_NAMES[detected.a];
     const formatB = detected.b && FORMAT_NAMES[detected.b];
     let hint: string | null = null;
-    if (reason === 'not-minified' && format) {
+    if (reason === 'not-minified' && format === 'csv') {
+      hint =
+        'Both sides are CSV with one record per line, so they are compared as they are. Choose "pretty-print" under Reformat to align the columns or show one field per line.';
+    } else if (reason === 'not-minified' && format) {
       hint = `Both sides are ${FORMAT_NAMES[format]} and readable as written, so they are compared line by line as they are. Choose "pretty-print" or "canonical" under Reformat to compare them formatted.`;
     } else if (reason === 'formats-differ' && formatA && formatB) {
       hint = `A is ${formatA}, B is ${formatB}: compared as plain text.`;
@@ -40,22 +44,19 @@ export function ReformatNotice({ client, info, names }: ReformatNoticeProps) {
     ) : null;
   }
 
-  const minified = info.minified.a && info.minified.b ? 'both sides look' : info.minified.a ? 'A looks' : 'B looks';
   const download = (side: 'a' | 'b') => {
     setError(null);
     client
       .request('formatted', { side })
-      .then((blob) => saveBlob(blob, formattedName(names[side], side.toUpperCase(), format)))
+      .then((blob) => saveBlob(blob, formattedName(names[side], side.toUpperCase(), extensionOf(format, info.csv))))
       .catch((reasonThrown: unknown) => setError(messageOf(reasonThrown)));
   };
 
   return (
     <div className="reformat-notice" role="status" data-testid="reformat-notice">
       <p>
-        <strong>
-          {applied === 'canonical' ? 'Canonical' : 'Pretty-printed'} {FORMAT_NAMES[format]}
-        </strong>
-        {reason === 'minified' ? ` - ${minified} minified.` : '.'}{' '}
+        <strong>{title(info, format)}</strong>
+        {because(info)}{' '}
         {applied === 'canonical'
           ? 'Keys and attributes are sorted, numbers, strings and quotes written one way; line numbers refer to the formatted text.'
           : 'Line numbers refer to the formatted text.'}{' '}
@@ -81,11 +82,51 @@ export function ReformatNotice({ client, info, names }: ReformatNoticeProps) {
   );
 }
 
-const EXTENSIONS: Record<TextFormat, string> = { json: 'json', json5: 'json5', xml: 'xml' };
+const CSV_LAYOUTS: Record<CsvLayout, string> = {
+  records: 'one record per line',
+  aligned: 'aligned columns',
+  fields: 'one field per line',
+};
+
+function title(info: ReformatInfo, format: TextFormat): string {
+  if (format === 'csv') {
+    return `Normalized CSV (${CSV_LAYOUTS[info.csv?.layout ?? 'records']})`;
+  }
+  return `${info.applied === 'canonical' ? 'Canonical' : 'Pretty-printed'} ${FORMAT_NAMES[format]}`;
+}
+
+/** Why it reformatted (auto mode), and for CSV the delimiters if they differ: the rest of the first sentence. */
+function because(info: ReformatInfo): string {
+  const { minified, csv, reason } = info;
+  const who = minified.a && minified.b ? 'both sides' : minified.a ? 'A' : 'B';
+  const reasons: string[] = [];
+  if (reason === 'minified') {
+    reasons.push(
+      csv
+        ? `${who === 'both sides' ? 'both sides have' : `${who} has`} line breaks inside fields`
+        : `${who === 'both sides' ? 'both sides look' : `${who} looks`} minified`,
+    );
+  }
+  if (csv && csv.delimiters.a !== csv.delimiters.b) {
+    reasons.push(
+      `A is separated by ${delimiterName(csv.delimiters.a)}, B by ${delimiterName(csv.delimiters.b)}; both are written with ${delimiterName(csv.output)}`,
+    );
+  }
+  return reasons.length > 0 ? ` - ${reasons.join('; ')}.` : '.';
+}
+
+function delimiterName(delimiter: string): string {
+  return delimiter === '\t' ? 'tabs' : `"${delimiter}"`;
+}
+
+const EXTENSIONS: Record<TextFormat, string> = { json: 'json', json5: 'json5', xml: 'xml', csv: 'csv' };
+
+function extensionOf(format: TextFormat, csv: CsvInfo | null): string {
+  return format === 'csv' && csv?.output === '\t' ? 'tsv' : EXTENSIONS[format];
+}
 
 /** `data.min.json` -> `data.min.formatted.json`; pasted text -> `formatted-A.json`. */
-function formattedName(name: string, side: string, format: TextFormat): string {
-  const extension = EXTENSIONS[format];
+function formattedName(name: string, side: string, extension: string): string {
   const dot = name.lastIndexOf('.');
   if (dot <= 0 || !/^[A-Za-z0-9]+$/.test(name.slice(dot + 1))) {
     return `formatted-${side}.${extension}`;

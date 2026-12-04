@@ -1,5 +1,6 @@
 import type { TextDiffOptions, WhitespaceMode } from '../core/diff/text/compare.ts';
 import type { TextFormat } from '../core/formats/detect.ts';
+import type { CsvLayout } from '../core/reformat/csv.ts';
 import type { ReformatMode, ReformatSettings } from '../core/reformat/prepare.ts';
 import type { Indent } from '../core/reformat/output.ts';
 import type { CompareSettings } from './useComparison.ts';
@@ -50,7 +51,7 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
       </fieldset>
 
       <fieldset className="options" data-testid="reformat-options">
-        <legend>Reformat (JSON, XML)</legend>
+        <legend>Reformat (JSON, XML, CSV)</legend>
         <label>
           Reformat{' '}
           <select value={reformat.mode} onChange={(event) => setReformat({ mode: event.target.value as ReformatMode })}>
@@ -71,6 +72,7 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
             <option value="json">JSON</option>
             <option value="json5">JSON5</option>
             <option value="xml">XML</option>
+            <option value="csv">CSV / TSV</option>
           </select>
         </label>
         <label>
@@ -89,10 +91,22 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
           <input
             type="checkbox"
             checked={reformat.attributesPerLine}
-            disabled={reformatOff || reformat.format === 'json' || reformat.format === 'json5'}
+            disabled={reformatOff || (reformat.format !== 'auto' && reformat.format !== 'xml')}
             onChange={(event) => setReformat({ attributesPerLine: event.target.checked })}
           />{' '}
           XML: one attribute per line
+        </label>
+        <label>
+          CSV{' '}
+          <select
+            value={reformat.csvLayout}
+            disabled={reformatOff || (reformat.format !== 'auto' && reformat.format !== 'csv')}
+            onChange={(event) => setReformat({ csvLayout: event.target.value as CsvLayout })}
+          >
+            <option value="records">one record per line</option>
+            <option value="aligned">aligned columns</option>
+            <option value="fields">one field per line</option>
+          </select>
         </label>
       </fieldset>
     </div>

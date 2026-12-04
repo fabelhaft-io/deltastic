@@ -1,9 +1,10 @@
+import { detectDelimiter } from '../reformat/csv.ts';
 import { sniff, SNIFF_BYTES } from './text/read.ts';
 
-/** The structured text formats Reformat knows (CSV comes with its own normalizer). */
-export type TextFormat = 'json' | 'json5' | 'xml';
+/** The structured text formats Reformat knows. `csv` includes TSV and other delimiters. */
+export type TextFormat = 'json' | 'json5' | 'xml' | 'csv';
 
-export const FORMAT_NAMES: Record<TextFormat, string> = { json: 'JSON', json5: 'JSON5', xml: 'XML' };
+export const FORMAT_NAMES: Record<TextFormat, string> = { json: 'JSON', json5: 'JSON5', xml: 'XML', csv: 'CSV' };
 
 /** How much of the start of a file detection looks at. */
 export const HEAD_BYTES = 64 * 1024;
@@ -36,11 +37,15 @@ const EXTENSIONS: Record<string, TextFormat | null> = {
   csproj: 'xml',
   pom: 'xml',
   onix: 'xml',
+  csv: 'csv',
+  tsv: 'csv',
+  tab: 'csv',
 };
 
 /**
  * The format of a file, from its extension if it has a known one, else from its first characters (`{` / `[` for
- * JSON, `<` and a tag for XML). `null`: plain text.
+ * JSON, `<` and a tag for XML) or, for CSV, a delimiter that splits the first lines into the same number of fields.
+ * `null`: plain text.
  */
 export function detectFormat(name: string, head: string): TextFormat | null {
   const extension = /\.([A-Za-z0-9]+)$/.exec(name)?.[1]?.toLowerCase();
@@ -62,7 +67,19 @@ function sniffFormat(head: string): TextFormat | null {
   if (/^<(?:\?xml|!--|!DOCTYPE|[A-Za-z_])/.test(start) && !/^<(?:!DOCTYPE\s+html|html)[\s>]/i.test(start)) {
     return 'xml';
   }
+  // CSV only with a few lines to judge by: one line of "a, b" is just text
+  if (countLines(head, 3) >= 3 && detectDelimiter(head) !== null) {
+    return 'csv';
+  }
   return null;
+}
+
+function countLines(text: string, max: number): number {
+  let lines = 0;
+  for (let at = text.indexOf('\n'); at >= 0 && lines < max; at = text.indexOf('\n', at + 1)) {
+    lines++;
+  }
+  return lines;
 }
 
 /** Skips leading whitespace and JS comments (JSON5 / JSONC files may start with one). */

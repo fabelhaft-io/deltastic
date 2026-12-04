@@ -57,3 +57,23 @@ test('formats XML and reports syntax errors with their position', async ({ page 
     'B is not valid XML (line 1, column 39: end tag </town> does not match <city> from line 1). Both sides are compared as plain text.',
   );
 });
+
+test('normalizes CSV with different delimiters and shows one field per line', async ({ page }) => {
+  const rows = (delimiter: string, city: string) =>
+    ['id,name,city', '1,Anna,Berlin', `2,"Bob\nJr.",${city}`, '3,Cleo,Bonn']
+      .map((row) => row.replaceAll(',', delimiter))
+      .join('\n');
+  await compareTexts(page, rows(';', 'Köln'), rows(',', 'Kiel'));
+  const notice = page.getByTestId('reformat-notice');
+  await expect(notice).toContainText('Normalized CSV (one record per line)');
+  await expect(notice).toContainText('A is separated by ";", B by ","; both are written with ";".');
+  await expect(notice).toContainText('line breaks inside 1 field shown as ⏎');
+  await expect(page.getByTestId('summary')).toContainText('~1 modified');
+  await expect(page.getByTestId('diff-scroll')).toContainText('2;Bob⏎Jr.;Kiel');
+
+  await page.getByRole('combobox', { name: /^CSV/ }).selectOption('fields');
+  await expect(notice).toContainText('Normalized CSV (one field per line)');
+  await expect(page.getByTestId('summary')).toContainText('~1 modified');
+  await expect(page.getByTestId('changes-list').locator('button.change-row')).toHaveCount(1);
+  await expect(page.getByTestId('changes-list')).toContainText('city: Kiel');
+});

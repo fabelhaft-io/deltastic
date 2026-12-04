@@ -5,6 +5,7 @@ import { immediateContext } from '../model/task.ts';
 import {
   DEFAULT_REFORMAT_SETTINGS,
   linesToBlob,
+  mergeNotes,
   planReformat,
   readForComparison,
   type ReformatSettings,
@@ -165,5 +166,74 @@ describe('format detection', () => {
     expect(looksMinified(PRETTY_JSON)).toBe(false);
     expect(looksMinified('{"a": 1}\n')).toBe(false);
     expect(looksMinified(`{"long": "${'x'.repeat(1200)}",\n"b": 1}`)).toBe(true);
+  });
+});
+
+describe('Reformat CSV before the diff', () => {
+  const csvNames = { a: 'a.csv', b: 'b.csv' };
+  const rows = Array.from({ length: 30 }, (_, i) => [`${i}`, `item ${i}`, `${i},50`, `note ${i}`]);
+  const toCsv = (delimiter: string, data: string[][]) =>
+    data
+      .map((row) => row.map((v) => (v.includes(delimiter) || v.includes('\n') ? `"${v}"` : v)).join(delimiter))
+      .join('\r\n');
+  const header = ['id', 'name', 'price', 'note'];
+
+  it('finds no differences between ";" and "," files with the same content', async () => {
+    const { stats, reformat } = await compare(
+      toCsv(';', [header, ...rows]),
+      toCsv(',', [header, ...rows]),
+      {},
+      csvNames,
+    );
+    expect(reformat).toMatchObject({ format: 'csv', applied: 'pretty', reason: 'delimiters' });
+    expect(reformat.csv).toEqual({ delimiters: { a: ';', b: ',' }, output: ';', layout: 'records' });
+    expect(stats.changes).toBe(0);
+  });
+
+  it('keeps records with line breaks on one line: one changed cell is one changed line', async () => {
+    const multiline = rows.map((row, i) => (i % 3 === 0 ? [...row.slice(0, 3), `first\nsecond ${i}`] : row));
+    const changed = multiline.map((row, i) => (i === 12 ? [row[0] ?? '', row[1] ?? '', '99,00', row[3] ?? ''] : row));
+    for (const csvLayout of ['records', 'aligned', 'fields'] as const) {
+      const { stats, reformat } = await compare(
+        toCsv(',', [header, ...multiline]),
+        toCsv(',', [header, ...changed]),
+        { csvLayout },
+        csvNames,
+      );
+      expect(reformat.reason, csvLayout).toBe('minified');
+      expect(stats, csvLayout).toEqual({ added: 0, removed: 0, modified: 1, changes: 1 });
+    }
+  });
+
+  it('aligns both sides to the same widths', async () => {
+    const { a, b, stats } = await compare(
+      'id,name\n1,Al\n2,Bo\n',
+      'id,name\n1,Al\n2,Bartholomew\n',
+      { mode: 'pretty', csvLayout: 'aligned' },
+      csvNames,
+    );
+    expect(a.lines).toEqual(['id, name', '1,  Al', '2,  Bo']);
+    expect(b.lines[2]).toBe('2,  Bartholomew');
+    expect(stats.changes).toBe(1);
+  });
+
+  it('falls back to plain text for an unclosed quote, and has no canonical form', async () => {
+    const broken = await compare('a,b\n1,2\n', 'a,b\n1,"2\n', { mode: 'pretty' }, csvNames);
+    expect(broken.reformat.error?.message).toBe('B is not valid CSV (line 2, column 3: quoted field is not closed)');
+    const canonical = await compare('a,b\n1,2\n', 'a,b\n1,3\n', { mode: 'canonical' }, csvNames);
+    expect(canonical.reformat.applied).toBe('pretty');
+    expect(canonical.reformat.notes[0]).toContain('no canonical form');
+  });
+
+  it('detects CSV in pasted text and TSV by extension', () => {
+    expect(detectFormat('pasted text (A)', 'id;name\n1;Anna\n2;Bob\n')).toBe('csv');
+    expect(detectFormat('pasted text (A)', 'id;name\n1;Anna\n')).toBeNull();
+    expect(detectFormat('data.tsv', 'whatever')).toBe('csv');
+  });
+});
+
+describe('mergeNotes', () => {
+  it('names the side only if the other side does not say the same', () => {
+    expect(mergeNotes(['same', 'only A'], ['same', 'only B'])).toEqual(['same', 'A: only A', 'B: only B']);
   });
 });

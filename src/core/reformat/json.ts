@@ -452,6 +452,8 @@ class CanonicalJson implements TokenConsumer {
     if (this.root) {
       printTree(this.root, printer);
     }
+    // the tree is as large as the document: free it as soon as it is printed
+    this.root = null;
     printer.finish();
     this.output = printer.result();
   }
