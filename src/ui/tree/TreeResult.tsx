@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { KeySuggestion } from '../../core/analyze/keys.ts';
 import type { PatternGroup } from '../../core/analyze/patterns.ts';
-import type { TreeSideInfo, TreeSummary } from '../../core/diff/tree/compare.ts';
+import type { TreeFormat, TreeSideInfo, TreeSummary } from '../../core/diff/tree/compare.ts';
 import type { TreeExportFormat } from '../../core/diff/tree/export.ts';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
@@ -86,16 +86,14 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
           <Side label="A" name={names.a} info={summary.a} />
           <Side label="B" name={names.b} info={summary.b} />
         </dl>
-        <p className="reformat-notice hint">
-          Compared by structure: key order, formatting and number notation don&apos;t count.
-          {summary.options.arrays.length === 0 ? ' Arrays are compared by position.' : ''}
-        </p>
+        <p className="reformat-notice hint">{structureHint(summary)}</p>
         {summary.suggestions.map((suggestion) => (
           <div className="reformat-notice" role="note" key={suggestion.path} data-testid="key-suggestion">
             <p>
               <code>{suggestion.display}</code>: elements are compared by position, but{' '}
-              {formatNumber(suggestion.mismatched)} of the pairs have different <code>{suggestion.key}</code> values -
-              probably elements were inserted or removed, and the rest is compared with its neighbours.{' '}
+              {formatNumber(suggestion.mismatched)} are compared with an element of a different{' '}
+              <code>{suggestion.key}</code>, or removed and added again - probably elements were inserted, removed or
+              re-ordered.{' '}
               <button type="button" className="link" onClick={() => onMatchByKey(suggestion)}>
                 Match by {suggestion.key}
               </button>
@@ -123,16 +121,21 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
               ·{' '}
               <button type="button" className="link" onClick={() => download('csv')}>
                 CSV
-              </button>{' '}
-              ·{' '}
-              <button
-                type="button"
-                className="link"
-                title="RFC 6902: the operations that turn A into B"
-                onClick={() => download('patch')}
-              >
-                JSON Patch
               </button>
+              {summary.style === 'json' && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <button
+                    type="button"
+                    className="link"
+                    title="RFC 6902: the operations that turn A into B"
+                    onClick={() => download('patch')}
+                  >
+                    JSON Patch
+                  </button>
+                </>
+              )}
             </span>
             <div className="navigation">
               <button type="button" aria-label="Previous change" onClick={() => step(-1)}>
@@ -164,6 +167,25 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
   );
 }
 
+const FORMAT_LABELS: Record<TreeFormat, string> = { json: 'JSON', json5: 'JSON5', xml: 'XML' };
+
+/** What the structural comparison leaves out, and how arrays / repeated elements are matched. */
+function structureHint(summary: TreeSummary): string {
+  const { options, style } = summary;
+  const ignored =
+    style === 'xml'
+      ? 'attribute order, the order of differently named elements, indentation and comments'
+      : 'key order, formatting and number notation';
+  const items = style === 'xml' ? 'Repeated elements' : 'Arrays';
+  const order = options.ignoreOrder
+    ? ` ${items} are compared regardless of their order.`
+    : options.arrays.length === 0
+      ? ` ${items} are compared by position.`
+      : '';
+  const namespaces = style === 'xml' && summary.xmlNamespaces === 'strip' ? ' Namespace prefixes are stripped.' : '';
+  return `Compared by structure: ${ignored} don't count.${order}${namespaces}`;
+}
+
 const EXPORT_NAMES: Record<TreeExportFormat, string> = {
   json: 'changes.json',
   csv: 'changes.csv',
@@ -182,8 +204,8 @@ function Side({ label, name, info }: { label: string; name: string; info: TreeSi
     <>
       <dt>{label}</dt>
       <dd>
-        <span className="name">{name}</span> · {info.format === 'json5' ? 'JSON5' : 'JSON'} ·{' '}
-        {formatBytes(info.sizeBytes)} · {formatNumber(info.nodes)} values
+        <span className="name">{name}</span> · {FORMAT_LABELS[info.format]} · {formatBytes(info.sizeBytes)} ·{' '}
+        {formatNumber(info.nodes)} values
       </dd>
     </>
   );

@@ -196,6 +196,30 @@ describe('JSON Patch export', () => {
     }
   });
 
+  it('turns random documents into each other up to element order, when order is ignored', async () => {
+    // arrays sorted by their elements' text, recursively: equal up to order
+    const unordered = (value: Json): Json => {
+      if (Array.isArray(value)) {
+        return value
+          .map(unordered)
+          .map((item) => [JSON.stringify(item), item] as const)
+          .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+          .map(([, item]) => item);
+      }
+      if (value !== null && typeof value === 'object') {
+        return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, unordered(member)]));
+      }
+      return value;
+    };
+    for (let seed = 1; seed <= 300; seed++) {
+      const next = random(seed);
+      const a = randomValue(next, 4);
+      const b = mutate(a, next);
+      const { result } = await patched(JSON.stringify(a), JSON.stringify(b), { ignoreOrder: true });
+      expect(unordered(result), `seed ${seed}`).toEqual(unordered(b));
+    }
+  });
+
   it('turns random keyed arrays into each other, with moves', async () => {
     for (let seed = 1; seed <= 200; seed++) {
       const next = random(seed);

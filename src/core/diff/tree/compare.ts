@@ -2,22 +2,32 @@ import { detectFormat, readHead, type TextFormat } from '../../formats/detect.ts
 import { suggestArrayKeys, type KeySuggestion } from '../../analyze/keys.ts';
 import { readJsonTree } from '../../formats/json/parse.ts';
 import type { TextEncoding } from '../../formats/text/read.ts';
-import type { JsonNode } from '../../model/tree.ts';
+import { readXmlTrees, type XmlNamespaces } from '../../formats/xml/parse.ts';
+import type { JsonNode, PathStyle } from '../../model/tree.ts';
 import type { TaskContext } from '../../model/task.ts';
 import { ReformatError } from '../../reformat/output.ts';
 import { DEFAULT_TREE_DIFF_OPTIONS, type TreeDiffOptions } from '../../normalize/tree.ts';
 import { diffTrees, type TreeDiff, type TreeStats } from './diff.ts';
 
-/** Whether JSON files are compared by structure (the default) or as text, and how. */
+/** Whether JSON / JSON5 / XML files are compared by structure (the default) or as text, and how. */
 export interface StructureSettings {
   enabled: boolean;
   options: TreeDiffOptions;
+  /** XML namespace prefixes: kept as written, or stripped (with the `xmlns` declarations) */
+  xmlNamespaces: XmlNamespaces;
 }
 
-export const DEFAULT_STRUCTURE_SETTINGS: StructureSettings = { enabled: true, options: DEFAULT_TREE_DIFF_OPTIONS };
+export const DEFAULT_STRUCTURE_SETTINGS: StructureSettings = {
+  enabled: true,
+  options: DEFAULT_TREE_DIFF_OPTIONS,
+  xmlNamespaces: 'keep',
+};
+
+/** The formats compared by structure. */
+export type TreeFormat = 'json' | 'json5' | 'xml';
 
 export interface TreeSideInfo {
-  format: 'json' | 'json5';
+  format: TreeFormat;
   sizeBytes: number;
   encoding: TextEncoding;
   nodes: number;
@@ -26,10 +36,13 @@ export interface TreeSideInfo {
 export interface TreeSummary {
   a: TreeSideInfo;
   b: TreeSideInfo;
+  /** how paths are shown: XML like XPath */
+  style: PathStyle;
   stats: TreeStats;
   changes: number;
   exact: boolean;
   options: TreeDiffOptions;
+  xmlNamespaces: XmlNamespaces;
   /** arrays compared by position that seem to have an identifying key */
   suggestions: KeySuggestion[];
 }
@@ -44,17 +57,17 @@ export interface TreeComparison {
 const isJson = (format: TextFormat | null): format is 'json' | 'json5' => format === 'json' || format === 'json5';
 
 /**
- * The JSON formats of both sides if both are JSON / JSON5 (detected, or `forced` by the user), else null - the
- * sides are then compared as text. An empty side counts as the other side's format.
+ * The formats of both sides if both are JSON / JSON5, or both XML (detected, or `forced` by the user), else null -
+ * the sides are then compared as text. An empty side counts as the other side's format.
  */
-export async function jsonFormats(
+export async function treeFormats(
   a: Blob,
   b: Blob,
   names: { a: string; b: string },
   forced: TextFormat | 'auto',
-): Promise<{ a: 'json' | 'json5'; b: 'json' | 'json5' } | null> {
+): Promise<{ a: TreeFormat; b: TreeFormat } | null> {
   if (forced !== 'auto') {
-    return isJson(forced) ? { a: forced, b: forced } : null;
+    return isJson(forced) || forced === 'xml' ? { a: forced, b: forced } : null;
   }
   const headA = await readHead(a);
   const headB = await readHead(b);
@@ -68,26 +81,45 @@ export async function jsonFormats(
   } else if (headB.trim() === '') {
     formatB = formatA;
   }
-  return isJson(formatA) && isJson(formatB) ? { a: formatA, b: formatB } : null;
+  if (isJson(formatA) && isJson(formatB)) {
+    return { a: formatA, b: formatB };
+  }
+  return formatA === 'xml' && formatB === 'xml' ? { a: 'xml', b: 'xml' } : null;
+}
+
+interface ParsedSide {
+  root: JsonNode | null;
+  nodes: number;
+  sizeBytes: number;
+  encoding: TextEncoding;
 }
 
 /**
  * Parses both sides and diffs the trees; null if a side is binary. Throws a `SideError` on a syntax error.
  */
-export async function compareJsonFiles(
+export async function compareTreeFiles(
   a: Blob,
   b: Blob,
-  formats: { a: 'json' | 'json5'; b: 'json' | 'json5' },
-  options: TreeDiffOptions,
+  formats: { a: TreeFormat; b: TreeFormat },
+  settings: Pick<StructureSettings, 'options' | 'xmlNamespaces'>,
   ctx: TaskContext,
 ): Promise<TreeComparison | null> {
-  const docA = await readJsonTree(a, ctx, 'parse A').catch(sideError('A'));
-  const docB = docA ? await readJsonTree(b, ctx, 'parse B').catch(sideError('B')) : null;
-  if (!docA || !docB) {
+  const { options, xmlNamespaces } = settings;
+  let docs: { a: ParsedSide; b: ParsedSide } | null;
+  if (formats.a === 'xml') {
+    docs = await readXmlTrees(a, b, xmlNamespaces, ctx, sideError);
+  } else {
+    const docA = await readJsonTree(a, ctx, 'parse A').catch(sideError('A'));
+    const docB = docA ? await readJsonTree(b, ctx, 'parse B').catch(sideError('B')) : null;
+    docs = docA && docB ? { a: docA, b: docB } : null;
+  }
+  if (!docs) {
     return null;
   }
+  const { a: docA, b: docB } = docs;
+  const style: PathStyle = formats.a === 'xml' ? 'xml' : 'json';
   const diff = await diffTrees(docA.root, docB.root, options, ctx);
-  const side = (doc: typeof docA, format: 'json' | 'json5'): TreeSideInfo => ({
+  const side = (doc: ParsedSide, format: TreeFormat): TreeSideInfo => ({
     format,
     sizeBytes: doc.sizeBytes,
     encoding: doc.encoding,
@@ -100,11 +132,13 @@ export async function compareJsonFiles(
     summary: {
       a: side(docA, formats.a),
       b: side(docB, formats.b),
+      style,
       stats: diff.stats,
       changes: diff.changes.length,
       exact: diff.exact,
       options,
-      suggestions: suggestArrayKeys(diff, docA.root, docB.root),
+      xmlNamespaces,
+      suggestions: suggestArrayKeys(diff, docA.root, docB.root, style),
     },
   };
 }

@@ -3,6 +3,7 @@ import { diffTrees } from '../diff/tree/diff.ts';
 import { parseJson } from '../formats/json/parse.ts';
 import { immediateContext } from '../model/task.ts';
 import { DEFAULT_TREE_DIFF_OPTIONS, type TreeDiffOptions } from '../normalize/tree.ts';
+import { parseXmlPair } from '../formats/xml/parse.ts';
 import { analyzePatterns, formatPercent } from './patterns.ts';
 
 async function analyze(a: unknown, b: unknown, options: Partial<TreeDiffOptions> = {}) {
@@ -70,6 +71,16 @@ describe('change patterns', () => {
       '$.years["2025"] 1 changed',
       '$.rows[*] 1 moved',
     ]);
+  });
+
+  it('reads numbers written as strings (XML), and paths like XPath', async () => {
+    const [rootA, rootB] = parseXmlPair(
+      `<shop>${[10, 20, 30].map((p, i) => `<item id="${i}" price="${p.toFixed(2)}"/>`).join('')}</shop>`,
+      `<shop>${[10, 20, 30].map((p, i) => `<item id="${i}" price="${(p * 1.1).toFixed(2)}"/>`).join('')}</shop>`,
+    );
+    const diff = await diffTrees(rootA, rootB, DEFAULT_TREE_DIFF_OPTIONS, immediateContext());
+    const [group] = analyzePatterns(diff, rootA, rootB, 'xml').groups;
+    expect(group).toMatchObject({ display: '/shop/item[*]/@price', summary: '3 changed: all +10.0 %' });
   });
 
   it('formats percentages', () => {

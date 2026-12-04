@@ -5,6 +5,7 @@ import type { ReformatMode, ReformatSettings } from '../core/reformat/prepare.ts
 import type { Indent } from '../core/reformat/output.ts';
 import { useState } from 'react';
 import { formatArrayRules, parseArrayRules, parseIgnorePaths, type TreeDiffOptions } from '../core/normalize/tree.ts';
+import type { XmlNamespaces } from '../core/formats/xml/parse.ts';
 import type { CompareSettings } from './useComparison.ts';
 
 interface OptionsBarProps {
@@ -117,7 +118,7 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
       </fieldset>
 
       <fieldset className="options" data-testid="structure-options">
-        <legend>JSON</legend>
+        <legend>Structure (JSON, XML)</legend>
         <label>
           Compare{' '}
           <select
@@ -148,10 +149,32 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
           />{' '}
           Empty = missing
         </label>
+        <label title="Arrays (XML: repeated elements) are compared regardless of the order of their elements">
+          <input
+            type="checkbox"
+            checked={structure.options.ignoreOrder}
+            disabled={structureOff}
+            onChange={(event) => setStructure({ ignoreOrder: event.target.checked })}
+          />{' '}
+          Ignore order
+        </label>
+        <label>
+          XML namespaces{' '}
+          <select
+            value={structure.xmlNamespaces}
+            disabled={structureOff}
+            onChange={(event) =>
+              onChange({ ...settings, structure: { ...structure, xmlNamespaces: event.target.value as XmlNamespaces } })
+            }
+          >
+            <option value="keep">keep prefixes</option>
+            <option value="strip">strip</option>
+          </select>
+        </label>
         <TextOption
           label="Ignore"
           placeholder="/meta/updated, /items/*/etag"
-          title="JSON Pointers to leave out, separated by commas; * matches any key or index"
+          title="JSON Pointers to leave out (XML: /catalog/book/*/@updated), separated by commas; * matches any key or index"
           disabled={structureOff}
           value={structure.options.ignorePaths.join(', ')}
           parse={(text) => {

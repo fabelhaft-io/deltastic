@@ -178,3 +178,44 @@ test('suggests matching an array by its key when elements were inserted', async 
   await expect(page.getByTestId('key-suggestion')).toHaveCount(0);
   await expect(page.getByLabel(/^Arrays/)).toHaveValue('/rows by sku');
 });
+
+test('compares XML by structure: re-ordered and re-indented, one changed attribute', async ({ page }) => {
+  const books = [
+    '<book id="b1" price="10.00"><title>One</title></book>',
+    '<book id="b2" price="12.00"><title>Two</title></book>',
+    '<book id="b3" price="15.00"><title>Three</title></book>',
+  ];
+  const a = `<?xml version="1.0"?>\n<catalog>${books.join('')}</catalog>`;
+  const b = `<?xml version="1.0"?>\n<catalog>\n  ${[books[2], books[0]?.replace('10.00', '11.00'), books[1]].join('\n  ')}\n</catalog>\n`;
+  await compareTexts(page, a, b);
+
+  // by position, every book differs: the summary suggests matching by @id
+  const summary = page.getByTestId('summary');
+  await expect(summary).toContainText('pasted text (A) · XML');
+  const suggestion = page.getByTestId('key-suggestion');
+  await expect(suggestion).toContainText('/catalog/book: elements are compared by position');
+  await suggestion.getByRole('button', { name: 'Match by @id' }).click();
+  await expect(summary).toContainText('↕');
+
+  // order ignored: exactly the changed attribute
+  await page.getByLabel('Ignore order').check();
+  await expect(summary).toContainText('~1 changed');
+  await expect(summary).toContainText('+0 added');
+  await expect(summary).not.toContainText('↕');
+  await expect(page.getByTestId('tree-changes')).toContainText('/catalog/book[2]/@price');
+  await expect(page.getByTestId('tree-view')).toContainText('"10.00"→"11.00"');
+  // no JSON Patch for XML
+  await expect(page.getByTestId('tree-export').getByRole('button', { name: 'JSON Patch' })).toHaveCount(0);
+});
+
+test('strips XML namespace prefixes if asked', async ({ page }) => {
+  await compareTexts(
+    page,
+    '<a:doc xmlns:a="urn:1"><a:v>1</a:v></a:doc>',
+    '<b:doc xmlns:b="urn:1"><b:v>1</b:v></b:doc>',
+  );
+  await expect(page.getByTestId('summary')).toContainText('1 removed');
+  await page.getByRole('combobox', { name: /^XML namespaces/ }).selectOption('strip');
+  await expect(page.getByTestId('summary')).toContainText('No differences in the data');
+  await expect(page.getByTestId('summary')).toContainText('Namespace prefixes are stripped.');
+});

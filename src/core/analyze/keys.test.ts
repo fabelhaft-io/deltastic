@@ -25,6 +25,18 @@ describe('array key suggestions', () => {
     ]);
   });
 
+  it('suggests it when re-ordered elements are removed and added again', async () => {
+    const a = rows(5);
+    // the last one moved to the front and changed: by position, it is removed and added
+    const b = [...a.slice(4).map((row) => ({ ...row, n: -1 })), ...a.slice(0, 4)];
+    expect(await suggest({ list: a }, { list: b })).toEqual([
+      { path: '/list', display: '$.list', key: 'sku', mismatched: 1, paired: 0 },
+    ]);
+    // a removed and an added element with different keys: nothing to fix
+    const replaced = [...a.slice(0, 4), { name: 'new', sku: 'S99', n: 99 }];
+    expect(await suggest({ list: a }, { list: replaced })).toEqual([]);
+  });
+
   it('prefers the usual names and finds nested arrays', async () => {
     const a = { orders: [1, 2].map((o) => ({ lines: rows(5).map((row) => ({ ...row, id: row.n * 7 })), o })) };
     const b = { orders: a.orders.map((order) => ({ ...order, lines: shifted(order.lines) })) };

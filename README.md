@@ -4,9 +4,9 @@ Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - 
 not just which lines differ, but which keys, elements and cells.
 
 > **Status: early development.** Text diffs work (side by side / unified, word diff, files up to 150 MB), JSON,
-> JSON5, XML and CSV can be reformatted before comparing, and JSON / JSON5 are compared by structure (tree,
-> change list, change patterns, export as JSON, CSV or JSON Patch). XML and tables have no structural comparison
-> yet. This README describes what the tool is meant to become; features marked as planned don't exist yet.
+> JSON5, XML and CSV can be reformatted before comparing, and JSON, JSON5 and XML are compared by structure (tree,
+> change list, change patterns, export as JSON, CSV or - for JSON - JSON Patch). Tables have no structural
+> comparison yet. This README describes what the tool is meant to become; features marked as planned don't exist yet.
 
 ## Why
 

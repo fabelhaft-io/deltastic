@@ -215,7 +215,9 @@ How it is built:
   elements side by side) and `xml:space="preserve"` switch that element to raw output - written as it is up to
   its end tag. Canonical: attributes sorted (namespace declarations first), `"` quotes, character references and
   the five predefined entities decoded and re-escaped minimally (unknown entities kept), CDATA as escaped text,
-  `<a></a>` -> `<a/>`. No DTD processing, so no entity expansion (billion laughs can't happen).
+  `<a></a>` -> `<a/>`. No DTD processing, so no entity expansion (billion laughs can't happen). The tokenizer
+  (`createXmlTokenReader`) drives an `XmlHandler`: `XmlPrinter` for Reformat, `XmlTreeBuilder` for the structural
+  diff; a handler reports problems with `XmlProblem`, which the reader turns into a positioned error.
 - **CSV / TSV** (`core/reformat/csv.ts`): own streaming RFC 4180 tokenizer (Papa Parse is for the table model in
   M5), lenient like spreadsheet programs; the only error is a quoted field that never ends. The delimiter is
   detected per side, both sides are written with A's, quoted only where needed. Line breaks inside fields become
@@ -229,23 +231,36 @@ How it is built:
   the comparison. A banner above the diff states what was applied and why, the notes (once if both sides say the
   same), and offers "Download formatted A / B" (the worker's lines as a Blob, LF line breaks).
 
-### Structural diff (JSON / JSON5)
+### Structural diff (JSON, JSON5, XML)
 
-- **When**: both sides are JSON / JSON5 (detected, or chosen as the Reformat format) and "JSON: Compare by
-  structure" is on (default). A syntax error on either side falls back to the text diff, with the reason above it
-  (`structureError`). An empty side counts as the other side's format.
+- **When**: both sides are JSON / JSON5, or both XML (detected, or chosen as the Reformat format), and the
+  "Structure" group's "Compare" is "by structure" (default). A syntax error on either side falls back to the text
+  diff, with the reason above it (`structureError`). An empty side counts as the other side's format
+  (`treeFormats`, `compareTreeFiles` in `core/diff/tree/compare.ts`).
 - **Tree** (`core/model/tree.ts`, `core/formats/json/parse.ts`): `JsonScalar` (kind + the canonical JSON literal:
   numbers exact as text - `1.0`, `1e0` and `0x1` are all `1`, big integers keep every digit), `JsonObject` (keys and
   values in file order, duplicates kept, the last one counts), `JsonArray`. Built iteratively (deep nesting can't
   overflow the stack). Paths are `PathRef` linked lists while diffing, JSON Pointers in results, `$.items[3].price`
-  in the UI.
+  in the UI (`PathStyle` `json`).
+- **XML as a tree** (`core/formats/xml/parse.ts`), so XML uses the same diff, views and exports: the document is an
+  object of its top-level elements; an element without attributes and children is its text (a string), otherwise
+  an object with `@attr`, `#text` and one member per child name. Same-named siblings are an array - and so is every
+  element at a path where the name repeats **in either document** (computed over both before converting), so one
+  `<item>` against two is not a type change. The order of differently named siblings is lost (on purpose). Text is
+  trimmed (mixed content: pieces trimmed and joined with a space) unless `xml:space="preserve"`; references decoded,
+  unknown entities kept, CDATA is text, comments / PIs dropped, no DTD processing. Namespaces: prefixes kept as
+  written, or stripped with the `xmlns` declarations (option "XML namespaces"). Paths are shown XPath-like
+  (`PathStyle` `xml`: `/catalog/book[2]/@id`, 1-based, `#text` as `text()`). No JSON Patch for XML.
 - **Options** (`core/normalize/tree.ts`, `TreeDiffOptions`): ignored paths (pointers, `*` = any one segment), key
   case, empty = missing (`null`, `""`, `[]`, `{}` count as absent), array rules per path (`/items by id`,
-  `/tags as set`, `/rows by position`; the first match wins, `*` allowed). `TreeNormalizer.hash` gives every node a
+  `/tags as set`, `/rows by position`; the first match wins, `*` allowed), `ignoreOrder` (arrays without a rule are
+  sets; a key rule reports no moves; an explicit `by position` still counts order). `TreeNormalizer.hash` gives every node a
   53-bit hash under these options (objects order-independent, `set` arrays as a multiset sum), computed iteratively.
 - **Diff** (`core/diff/tree/diff.ts`): an explicit task stack, equal hashes skipped; changes come out in document
   order (B's members, then what only A has). Arrays: **position** (the sequence diff on interned element hashes;
-  elements inside a replaced block are paired by index and compared in depth), **set** (multiset matching by hash),
+  elements inside a replaced block are paired by index and compared in depth), **set** (multiset matching by hash;
+  what is left over is paired by an identifying member if there is one - `identifyingKey` in
+  `core/diff/tree/identity.ts`, presence 50 % - so a changed element is `changed`, not removed + added),
   **key** (a map by key value; elements that keep their relative order (LIS) are not moved, the rest is `moved`).
   `exact: false` if an array hit the sequence diff's budget. Checkpoints every 4,096 pairs.
 - **View** (`core/diff/tree/view.ts`): a change tree (only paths that lead to a change; what only A has is a leaf of
@@ -259,16 +274,19 @@ How it is built:
   shift (`+5`), type changes (`number → string (same value)`), null / empty, value mappings (`"EUR" → "USD"`, only
   if nothing else explains every change), repeated added / removed values. Partial findings say so: `+5 (9 of 10)`.
   Clicking a group filters the change list to it and shows its first change in the tree.
-- **Key suggestions** (`core/analyze/keys.ts`): an array without a rule whose changed objects were paired by
-  position records a sample of the pairs. If a member identifies the elements (a scalar in 90 % of them, unique per
-  side, half of B's values also in A; `id`, `sku`, `...Id` win ties) and the pairs disagree on it, elements were
-  inserted or removed: the summary offers "Match by <key>", which adds the rule and compares again.
+- **Key suggestions** (`core/analyze/keys.ts`): an array without a rule records samples of the objects it paired
+  by position and of those it reported as removed / added (`TreeDiff.positional`). If a member identifies the
+  elements (`identifyingKey`: a scalar in 90 % of them, unique per side, half of B's values also in A; `id`, `sku`,
+  `...Id`, `@id` win ties) and pairs disagree on it, or a removed object's value comes back in an added one,
+  elements were inserted, removed or re-ordered: the summary offers "Match by <key>", which adds the rule and
+  compares again.
 - **Exports** (`core/diff/tree/export.ts`, request `treeExport`, built as a Blob in the worker): JSON (options,
   stats and every change with full values, one per line), CSV (number, kind, readable path, pointer, A, B, moved
   from; RFC 4180 with a BOM; values are JSON, so no cell starts a formula) and **JSON Patch** that turns A into B:
   `replace` at A paths, then `remove` last-first, then `add` first-first (B's indices, A's spelling of keys); an
   array with moves is replaced as a whole. Differences hidden by options are not in it. JSON5's `Infinity` / `NaN`
-  are written as strings. Tested by applying the patch to random documents.
+  are written as strings. Tested by applying the patch to random documents (also with `ignoreOrder`: equal up to
+  order). The CSV shows paths in the document's `PathStyle`.
 
 ### Visualizations
 
@@ -337,8 +355,9 @@ Rules:
   50 MiB per side parse ~4.5 s (both), diff ~6 s by position (~0.9 M changes - elements after an insertion are
   paired with their neighbours, hence the key suggestion) or ~5.5 s by key with moves (~0.5 M changes), change tree
   ~2-3 s, patterns + suggestions ~1-2 s, ~1.9 GiB kept (~40 bytes per byte of JSON). 10 MiB: ~2.5 s in all,
-  ~400 MiB. Hence `LIMITS.tree.hardBytes` = 60 MiB per file: larger JSON is compared as text, with the reason
-  shown. The text soft limit (25 MiB warning) applies too; check both in a browser before the first release.
+  ~400 MiB. XML (M4, the same records as elements with attributes): 50 MiB per side parse ~6 s (tokenizer ~1 s
+  per side, the rest building and converting), ~1.5 GiB kept (~30 bytes per byte). Hence `LIMITS.tree.hardBytes` =
+  60 MiB per file: larger JSON / XML is compared as text, with the reason shown. The text soft limit (25 MiB warning) applies too; check both in a browser before the first release.
 - **Text, measured** (M1; Node 24 and Chromium on a desktop): soft limit **25 MiB**, hard limit **150 MiB** per
   file (`core/limits.ts`). Two 150 MiB files: read ~2 s, diff ~6 s (also in the worst case, thanks to the budget),
   ~300 MiB kept in the worker (about one byte per byte of input for ASCII text; non-Latin-1 text needs about

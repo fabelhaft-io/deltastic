@@ -4,7 +4,7 @@ import { compareTextFiles, type TextComparison } from '../core/diff/text/compare
 import { ChangeList } from '../core/diff/text/changes.ts';
 import { TextLayout } from '../core/diff/text/layout.ts';
 import { TextSearch } from '../core/diff/text/search.ts';
-import { compareJsonFiles, jsonFormats, SideError, type TreeComparison } from '../core/diff/tree/compare.ts';
+import { compareTreeFiles, SideError, treeFormats, type TreeComparison } from '../core/diff/tree/compare.ts';
 import { exportTree } from '../core/diff/tree/export.ts';
 import { TreeView, type TreeLayout } from '../core/diff/tree/view.ts';
 import { FORMAT_NAMES } from '../core/formats/detect.ts';
@@ -54,7 +54,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     if (!tree) {
       throw new Error('no structural comparison loaded');
     }
-    patterns ??= analyzePatterns(tree.diff, tree.rootA, tree.rootB);
+    patterns ??= analyzePatterns(tree.diff, tree.rootA, tree.rootB, tree.summary.style);
     return patterns;
   };
   const requireTreeLayout = (id: number): TreeLayout => {
@@ -87,16 +87,16 @@ export function createHandlers(): Handlers<DeltasticRequests> {
           return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx) };
         }
         let structureError: string | null = null;
-        let formats = structure.enabled ? await jsonFormats(a, b, names, reformat.format) : null;
+        let formats = structure.enabled ? await treeFormats(a, b, names, reformat.format) : null;
         if (formats && Math.max(a.size, b.size) > LIMITS.tree.hardBytes) {
           formats = null;
           structureError = `the files are larger than ${LIMITS.tree.hardBytes / (1024 * 1024)} MiB, too large to compare by structure in the browser`;
         }
         if (formats) {
           try {
-            tree = await compareJsonFiles(a, b, formats, structure.options, ctx);
+            tree = await compareTreeFiles(a, b, formats, structure, ctx);
             if (tree) {
-              treeView = new TreeView(tree.diff, tree.rootA, tree.rootB);
+              treeView = new TreeView(tree.diff, tree.rootA, tree.rootB, tree.summary.style);
               return { kind: 'tree', summary: tree.summary };
             }
           } catch (error) {
@@ -187,7 +187,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
           throw new Error('no structural comparison loaded');
         }
         const { diff, rootA, rootB, summary } = tree;
-        return exportTree({ diff, rootA, rootB, options: summary.options, names }, format);
+        return exportTree({ diff, rootA, rootB, options: summary.options, names, style: summary.style }, format);
       },
     },
 

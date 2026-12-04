@@ -1,5 +1,5 @@
 import type { TreeChange, TreeChangeKind, TreeDiff } from '../diff/tree/diff.ts';
-import { displayWildcard, preview, wildcardPointer, type JsonNode } from '../model/tree.ts';
+import { displayWildcard, preview, wildcardPointer, type JsonNode, type PathStyle } from '../model/tree.ts';
 
 /**
  * Change patterns: the changes grouped by kind and path with array indices as wildcards (`$.items[*].price`), and
@@ -46,7 +46,12 @@ export interface PatternAnalysis {
 const MAX_PAIRS = 5;
 const PREVIEW = 60;
 
-export function analyzePatterns(diff: TreeDiff, rootA: JsonNode | null, rootB: JsonNode | null): PatternAnalysis {
+export function analyzePatterns(
+  diff: TreeDiff,
+  rootA: JsonNode | null,
+  rootB: JsonNode | null,
+  style: PathStyle = 'json',
+): PatternAnalysis {
   const byKey = new Map<string, { kind: TreeChangeKind; pointer: string; members: number[] }>();
   diff.changes.forEach((change, index) => {
     const pointer = changeWildcard(change, rootA, rootB);
@@ -66,7 +71,7 @@ export function analyzePatterns(diff: TreeDiff, rootA: JsonNode | null, rootB: J
       id,
       kind,
       pointer,
-      display: displayWildcard(pointer),
+      display: displayWildcard(pointer, style),
       count: members.length,
       findings,
       summary: describe(kind, members.length, findings),
@@ -94,14 +99,11 @@ function detect(kind: TreeChangeKind, changes: TreeChange[]): Finding[] {
   }
   const findings: Finding[] = [];
   const numbers: Array<[number, number, string]> = [];
-  for (const change of changes) {
-    const { a, b } = change;
-    if (a?.type === 'scalar' && b?.type === 'scalar' && a.kind === 'number' && b.kind === 'number') {
-      const x = Number(a.value);
-      const y = Number(b.value);
-      if (Number.isFinite(x) && Number.isFinite(y)) {
-        numbers.push([x, y, b.value]);
-      }
+  for (const { a, b } of changes) {
+    const x = a ? numberLiteral(a) : null;
+    const y = b ? numberLiteral(b) : null;
+    if (x !== null && y !== null) {
+      numbers.push([Number(x), Number(y), y]);
     }
   }
   const arithmetic = numbers.length >= 2 ? numberPattern(numbers) : null;
@@ -118,6 +120,20 @@ function detect(kind: TreeChangeKind, changes: TreeChange[]): Finding[] {
   }
   // what explains the most changes first; on a tie the more specific finding (pushed first; the sort is stable)
   return findings.sort((x, y) => y.matched - x.matched);
+}
+
+const DECIMAL = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/**
+ * A number's literal: a JSON number, or a string that holds a plain decimal (XML text and attributes are always
+ * strings: `"9.50"`). Null for anything else, and for numbers a double can't hold.
+ */
+function numberLiteral(node: JsonNode): string | null {
+  if (node.type !== 'scalar') {
+    return null;
+  }
+  const literal = node.kind === 'number' ? node.value : node.kind === 'string' ? unquote(node.value).trim() : null;
+  return literal !== null && DECIMAL.test(literal) && Number.isFinite(Number(literal)) ? literal : null;
 }
 
 /** Half a unit in the last decimal place of a number literal: how far rounding may have moved it. */

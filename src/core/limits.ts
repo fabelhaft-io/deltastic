@@ -14,7 +14,8 @@ export const LIMITS = {
   reformat: { canonicalBytes: 25 * MiB },
   /**
    * the structural comparison holds both trees, the changes and the change tree: ~40 bytes of heap per byte of
-   * JSON (bench:tree, 50 MiB per side ~1.9 GiB). Larger files are compared as text, with a note.
+   * JSON, ~30 per byte of XML (bench:tree, 50 MiB per side ~1.9 / ~1.5 GiB). Larger files are compared as text,
+   * with a note.
    */
   tree: { hardBytes: 60 * MiB },
 } as const;

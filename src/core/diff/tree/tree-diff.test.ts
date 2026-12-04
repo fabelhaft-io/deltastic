@@ -133,6 +133,30 @@ describe('tree diff: arrays', () => {
 });
 
 describe('tree diff: normalization', () => {
+  it('ignores the order of array elements if asked', async () => {
+    const a = '{"tags": ["a", "b", "c"], "rows": [{"id": 1, "v": 1}, {"id": 2, "v": 2}]}';
+    const b = '{"tags": ["c", "a", "b"], "rows": [{"id": 2, "v": 2}, {"id": 1, "v": 1}]}';
+    expect((await diff(a, b, { ignoreOrder: true })).changes).toEqual([]);
+    // keyed arrays: no moves
+    const keyed = await diff(a, b, { ignoreOrder: true, arrays: [{ path: '/rows', mode: 'key', key: 'id' }] });
+    expect(keyed.changes).toEqual([]);
+    // an explicit "by position" rule still counts the order
+    const positional = await diff(a, b, { ignoreOrder: true, arrays: [{ path: '/tags', mode: 'position' }] });
+    expect(positional.changes.length).toBeGreaterThan(0);
+  });
+
+  it('pairs what a set comparison leaves over by an identifying member', async () => {
+    const a = '[{"id": 1, "v": 1}, {"id": 2, "v": 2}, {"id": 3, "v": 3}, {"kind": "x"}]';
+    const b = '[{"id": 3, "v": 3}, {"id": 2, "v": 20}, {"id": 4, "v": 4}, {"kind": "y"}]';
+    expect(summary((await diff(a, b, { arrays: [{ path: '', mode: 'set' }] })).changes)).toEqual([
+      '~ /1/v: 2 -> 20',
+      '+ /2: {"id": 4, "v": 4}',
+      '+ /3: {"kind": "y"}',
+      '- /0: {"id": 1, "v": 1}',
+      '- /3: {"kind": "x"}',
+    ]);
+  });
+
   it('ignores paths, with wildcards', async () => {
     const a = '{"items": [{"id": 1, "updated": "mon"}], "meta": {"at": 1}}';
     const b = '{"items": [{"id": 1, "updated": "tue"}], "meta": {"at": 2}}';

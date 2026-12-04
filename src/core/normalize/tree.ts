@@ -32,6 +32,11 @@ export interface TreeDiffOptions {
   emptyIsMissing: boolean;
   /** the first matching rule applies; arrays without one are compared by position */
   arrays: ArrayRule[];
+  /**
+   * the order of array elements doesn't count (XML: of repeated elements): arrays without a rule are compared as
+   * sets, arrays matched by key report no moves; explicit `by position` rules still apply
+   */
+  ignoreOrder: boolean;
 }
 
 export const DEFAULT_TREE_DIFF_OPTIONS: TreeDiffOptions = {
@@ -39,6 +44,7 @@ export const DEFAULT_TREE_DIFF_OPTIONS: TreeDiffOptions = {
   ignoreKeyCase: false,
   emptyIsMissing: false,
   arrays: [],
+  ignoreOrder: false,
 };
 
 interface Pattern {
@@ -202,7 +208,8 @@ export class TreeNormalizer {
   }
 
   private arrayHash(node: JsonArray, path: PathRef | null): number {
-    const unordered = this.arrayRule(path)?.mode === 'set';
+    const mode = this.arrayRule(path)?.mode;
+    const unordered = mode === 'set' || (this.options.ignoreOrder && mode !== 'position');
     let h1 = unordered ? 0 : 0x61727279;
     let h2 = unordered ? 0 : 0x61727279;
     for (const item of node.items) {

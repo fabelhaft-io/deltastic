@@ -1,4 +1,12 @@
-import { childOf, displayPath, parsePointer, preview, type JsonNode } from '../../model/tree.ts';
+import {
+  childOf,
+  displayPath,
+  parsePointer,
+  preview,
+  segmentLabel,
+  type JsonNode,
+  type PathStyle,
+} from '../../model/tree.ts';
 import { RULER } from '../text/layout.ts';
 import type { TreeChange, TreeChangeKind, TreeDiff } from './diff.ts';
 
@@ -50,6 +58,8 @@ const PREVIEW_CHARS = 200;
 
 interface ChangeNode {
   parent: number;
+  /** the pointer segment (key or index) */
+  segment: string;
   label: string;
   depth: number;
   children: number[];
@@ -65,19 +75,30 @@ export class TreeView {
   private readonly diff: TreeDiff;
   private readonly rootA: JsonNode | null;
   private readonly rootB: JsonNode | null;
+  private readonly style: PathStyle;
   private readonly nodes: ChangeNode[] = [];
   /** per change: its node */
   private readonly nodeOfChange: Int32Array;
   private readonly kindCounts: Record<TreeChangeKind, number>;
   private readonly byKind = new Map<TreeChangeKind, number[]>();
 
-  constructor(diff: TreeDiff, rootA: JsonNode | null, rootB: JsonNode | null) {
+  constructor(diff: TreeDiff, rootA: JsonNode | null, rootB: JsonNode | null, style: PathStyle = 'json') {
     this.diff = diff;
     this.rootA = rootA;
     this.rootB = rootB;
+    this.style = style;
     this.kindCounts = { ...diff.stats };
     this.nodeOfChange = new Int32Array(diff.changes.length);
-    this.nodes.push({ parent: -1, label: '$', depth: 0, children: [], change: -1, count: 0, unchanged: 0 });
+    this.nodes.push({
+      parent: -1,
+      segment: '',
+      label: style === 'xml' ? '/' : '$',
+      depth: 0,
+      children: [],
+      change: -1,
+      count: 0,
+      unchanged: 0,
+    });
     const childIndex = new Map<string, number>();
     diff.changes.forEach((change, index) => {
       let node = 0;
@@ -98,7 +119,8 @@ export class TreeView {
           next = this.nodes.length;
           this.nodes.push({
             parent: node,
-            label: isIndex ? `[${segment}]` : segment,
+            segment,
+            label: segmentLabel(segment, isIndex, style),
             depth: i + 1,
             children: [],
             change: -1,
@@ -154,10 +176,14 @@ export class TreeView {
       display: displayPath(
         change.kind === 'removed' ? (change.pathA ?? change.path) : change.path,
         change.kind === 'removed' ? this.rootA : this.rootB,
+        this.style,
       ),
       a: change.a ? preview(change.a, PREVIEW_CHARS) : null,
       b: change.b ? preview(change.b, PREVIEW_CHARS) : null,
-      from: change.kind === 'moved' && change.pathA !== undefined ? displayPath(change.pathA, this.rootA) : null,
+      from:
+        change.kind === 'moved' && change.pathA !== undefined
+          ? displayPath(change.pathA, this.rootA, this.style)
+          : null,
     };
   }
 
@@ -198,7 +224,10 @@ export class TreeView {
       change: change ? node.change + 1 : null,
       a: change?.a ? preview(change.a, PREVIEW_CHARS) : null,
       b: change?.b ? preview(change.b, PREVIEW_CHARS) : null,
-      from: change?.kind === 'moved' && change.pathA !== undefined ? displayPath(change.pathA, this.rootA) : null,
+      from:
+        change?.kind === 'moved' && change.pathA !== undefined
+          ? displayPath(change.pathA, this.rootA, this.style)
+          : null,
       expandable: node.children.length > 0,
       expanded: expanded && node.children.length > 0,
     };
@@ -222,11 +251,11 @@ export class TreeView {
         if (this.kindOf(child) === 'removed') {
           continue;
         }
-        const label = (this.nodes[child] as ChangeNode).label;
-        shown.add(label);
+        const segment = (this.nodes[child] as ChangeNode).segment;
+        shown.add(segment);
         stack.push({
           index: child,
-          container: childOf(container, container.type === 'array' ? label.slice(1, -1) : label),
+          container: childOf(container, segment),
         });
       }
       node.unchanged = Math.max(0, size - shown.size);

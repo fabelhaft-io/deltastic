@@ -77,22 +77,44 @@ export function parsePointer(pointer: string): string[] {
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 
 /**
- * A pointer the way people read paths: `$.items[3].price`, `$["a b"]`. Whether a segment is an array index comes
- * from the tree the pointer points into.
+ * How paths are shown: `json` as `$.items[3].price` (`$["a b"]` for other keys), `xml` like XPath -
+ * `/catalog/book[4]/@id` (1-based positions, `#text` as `text()`). Pointers (exports, rules) are the same for both.
  */
-export function displayPath(pointer: string, root: JsonNode | null): string {
-  let out = '$';
-  let node: JsonNode | null | undefined = root;
-  for (const segment of parsePointer(pointer)) {
-    if (node?.type === 'array') {
-      out += `[${segment}]`;
-      node = node.items[Number(segment)];
-    } else {
-      out += IDENTIFIER.test(segment) ? `.${segment}` : `[${JSON.stringify(segment)}]`;
-      node = childOf(node ?? undefined, segment);
-    }
+export type PathStyle = 'json' | 'xml';
+
+/** One path step for display: an object key, or an array index (`*` for any). */
+export function displaySegment(segment: string, isIndex: boolean, style: PathStyle): string {
+  if (isIndex) {
+    return segment === '*' ? '[*]' : style === 'xml' ? `[${Number(segment) + 1}]` : `[${segment}]`;
   }
-  return out;
+  if (style === 'xml') {
+    return segment === '#text' ? '/text()' : `/${segment}`;
+  }
+  return IDENTIFIER.test(segment) ? `.${segment}` : `[${JSON.stringify(segment)}]`;
+}
+
+/** A tree row label: a key (`price`, `@id`, `text()`), or a position (`[3]`, XML 1-based). */
+export function segmentLabel(segment: string, isIndex: boolean, style: PathStyle): string {
+  if (isIndex) {
+    return displaySegment(segment, true, style);
+  }
+  return style === 'xml' && segment === '#text' ? 'text()' : segment;
+}
+
+const finishPath = (path: string, style: PathStyle) => (style === 'xml' ? path || '/' : `$${path}`);
+
+/**
+ * A pointer the way people read paths (see `PathStyle`). Whether a segment is an array index comes from the tree
+ * the pointer points into.
+ */
+export function displayPath(pointer: string, root: JsonNode | null, style: PathStyle = 'json'): string {
+  let out = '';
+  let node: JsonNode | undefined = root ?? undefined;
+  for (const segment of parsePointer(pointer)) {
+    out += displaySegment(segment, node?.type === 'array', style);
+    node = childOf(node, segment);
+  }
+  return finishPath(out, style);
 }
 
 /**
@@ -109,13 +131,13 @@ export function wildcardPointer(root: JsonNode | null, pointer: string): string 
   return out;
 }
 
-/** A wildcard pointer readable: `$.items[*].price`. */
-export function displayWildcard(pointer: string): string {
-  let out = '$';
+/** A wildcard pointer readable: `$.items[*].price`, `/catalog/book[*]/@price`. */
+export function displayWildcard(pointer: string, style: PathStyle = 'json'): string {
+  let out = '';
   for (const segment of parsePointer(pointer)) {
-    out += segment === '*' ? '[*]' : IDENTIFIER.test(segment) ? `.${segment}` : `[${JSON.stringify(segment)}]`;
+    out += displaySegment(segment, segment === '*', style);
   }
-  return out;
+  return finishPath(out, style);
 }
 
 /** The node at a pointer, or undefined. */

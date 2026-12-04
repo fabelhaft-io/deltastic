@@ -8,6 +8,7 @@ import {
 } from '../../model/tree.ts';
 import type { TaskContext } from '../../model/task.ts';
 import { TreeNormalizer, type ArrayRule, type TreeDiffOptions } from '../../normalize/tree.ts';
+import { identifyingKey, keyValue } from './identity.ts';
 import { diffSequences } from '../sequence.ts';
 
 /**
@@ -48,8 +49,8 @@ export interface TreeDiff {
   /** `false` if an array was too different to align element by element (see `SequenceDiff.exact`) */
   exact: boolean;
   /**
-   * Arrays without a rule whose changed objects were paired by position - if they have an identifying key, matching
-   * by it may fit better (see `suggestArrayKeys`). At most `MAX_POSITIONAL` arrays.
+   * Arrays without a rule whose changed objects were paired by position, or removed and added - if they have an
+   * identifying key, matching by it may fit better (see `suggestArrayKeys`). At most `MAX_POSITIONAL` arrays.
    */
   positional: PositionalPairs[];
 }
@@ -61,6 +62,9 @@ export interface PositionalPairs {
   paired: number;
   /** a sample of the pairs: A index, B index, A index, ... */
   sample: number[];
+  /** samples of the objects only A has (removed) and only B has (added): their indices */
+  onlyA: number[];
+  onlyB: number[];
 }
 
 const MAX_POSITIONAL = 1000;
@@ -122,13 +126,12 @@ export async function diffTrees(
       const result = await diffArrays(nodeA, nodeB, pathA, pathB, normalizer, ctx);
       exact &&= result.exact;
       tasks = result.tasks;
-      if (result.sample && result.sample.length >= 4 && positional.length < MAX_POSITIONAL) {
-        positional.push({
-          pathA: toPointer(pathA),
-          pathB: toPointer(pathB),
-          paired: result.paired,
-          sample: result.sample,
-        });
+      const { evidence } = result;
+      // two pairs, or a removed and an added object: an identifying key could tell whether they belong together
+      const worth =
+        evidence !== null && (evidence.sample.length >= 4 || (evidence.onlyA.length > 0 && evidence.onlyB.length > 0));
+      if (worth && positional.length < MAX_POSITIONAL) {
+        positional.push({ pathA: toPointer(pathA), pathB: toPointer(pathB), paired: result.paired, ...evidence });
       }
     } else {
       tasks = [
@@ -189,18 +192,20 @@ async function diffArrays(
   pathB: PathRef | null,
   normalizer: TreeNormalizer,
   ctx: TaskContext,
-): Promise<{ tasks: Task[]; exact: boolean; paired: number; sample: number[] | null }> {
+): Promise<{ tasks: Task[]; exact: boolean; paired: number; evidence: PositionalEvidence | null }> {
   const rule = normalizer.arrayRule(pathB);
-  if (rule?.mode === 'set') {
-    return { tasks: diffSet(a, b, pathA, pathB), exact: true, paired: 0, sample: null };
+  if (rule?.mode === 'set' || (!rule && normalizer.options.ignoreOrder)) {
+    return { tasks: diffSet(a, b, pathA, pathB), exact: true, paired: 0, evidence: null };
   }
   if (rule?.mode === 'key' && rule.key !== undefined) {
-    return { tasks: diffByKey(a, b, pathA, pathB, rule, normalizer), exact: true, paired: 0, sample: null };
+    return { tasks: diffByKey(a, b, pathA, pathB, rule, normalizer), exact: true, paired: 0, evidence: null };
   }
   const result = await diffByPosition(a, b, pathA, pathB, ctx);
   // with an explicit "by position" rule, nothing to suggest
-  return rule ? { ...result, sample: null } : result;
+  return rule ? { ...result, evidence: null } : result;
 }
+
+type PositionalEvidence = Pick<PositionalPairs, 'sample' | 'onlyA' | 'onlyB'>;
 
 const item = (path: PathRef | null, index: number) => childPath(path, String(index));
 const added = (pathB: PathRef, pathA: PathRef, node: JsonNode): Task => ({
@@ -219,7 +224,7 @@ async function diffByPosition(
   pathA: PathRef | null,
   pathB: PathRef | null,
   ctx: TaskContext,
-): Promise<{ tasks: Task[]; exact: boolean; paired: number; sample: number[] }> {
+): Promise<{ tasks: Task[]; exact: boolean; paired: number; evidence: PositionalEvidence }> {
   const ids = new Map<number, number>();
   const intern = (node: JsonNode) => {
     let id = ids.get(node.hash);
@@ -235,6 +240,13 @@ async function diffByPosition(
   const tasks: Task[] = [];
   let pairedObjects = 0;
   const sample: number[] = [];
+  const onlyA: number[] = [];
+  const onlyB: number[] = [];
+  const note = (list: number[], index: number, node: JsonNode | undefined) => {
+    if (node?.type === 'object' && list.length < MAX_SAMPLE_PAIRS) {
+      list.push(index);
+    }
+  };
   for (const block of blocks) {
     if (block.kind === 'equal') {
       continue;
@@ -261,16 +273,18 @@ async function diffByPosition(
       });
     }
     for (let i = paired; i < lengthB; i++) {
+      note(onlyB, block.bStart + i, b.items[block.bStart + i]);
       tasks.push(
         added(item(pathB, block.bStart + i), item(pathA, block.bStart + i), b.items[block.bStart + i] as JsonNode),
       );
     }
     for (let i = paired; i < lengthA; i++) {
       const index = block.aStart + i;
+      note(onlyA, index, a.items[index]);
       tasks.push(removed(item(pathA, index), item(pathB, index), a.items[index] as JsonNode));
     }
   }
-  return { tasks, exact, paired: pairedObjects, sample };
+  return { tasks, exact, paired: pairedObjects, evidence: { sample, onlyA, onlyB } };
 }
 
 /** Order doesn't matter: equal elements are matched (as a multiset), the rest is removed / added. */
@@ -287,23 +301,70 @@ function diffSet(a: JsonArray, b: JsonArray, pathA: PathRef | null, pathB: PathR
   });
   const matchedA = new Uint8Array(a.items.length);
   const tasks: Task[] = [];
+  const leftB: number[] = [];
   b.items.forEach((node, index) => {
     const entry = available.get(node.hash);
     const match = entry?.indices[entry.next];
     if (entry && match !== undefined) {
       entry.next++;
+      matchedA[match] = 1;
+    } else {
+      leftB.push(index);
     }
+  });
+  const leftA: number[] = [];
+  a.items.forEach((_, index) => {
+    if (!matchedA[index]) {
+      leftA.push(index);
+    }
+  });
+  // what is left on both sides: paired by a member that identifies the elements, if there is one, and compared in
+  // depth - a changed element is a change, not a removal plus an addition
+  const pairs = new Map<number, number>();
+  if (leftA.length > 0 && leftB.length > 0) {
+    const nodesA = leftA.map((index) => a.items[index] as JsonNode);
+    const nodesB = leftB.map((index) => b.items[index] as JsonNode);
+    // leftovers may include elements without the key: half of them having it is enough
+    const key = identifyingKey([{ a: nodesA, b: nodesB }], 0.5);
+    if (key !== null) {
+      const byKey = new Map<string, number>();
+      leftA.forEach((index, i) => {
+        const value = keyValue(nodesA[i], key);
+        if (value !== undefined) {
+          byKey.set(value, index);
+        }
+      });
+      leftB.forEach((index, i) => {
+        const value = keyValue(nodesB[i], key);
+        const match = value === undefined ? undefined : byKey.get(value);
+        if (match !== undefined) {
+          pairs.set(index, match);
+          byKey.delete(value as string);
+          matchedA[match] = 2;
+        }
+      });
+    }
+  }
+  for (const index of leftB) {
+    const match = pairs.get(index);
+    const node = b.items[index] as JsonNode;
     if (match === undefined) {
       tasks.push(added(item(pathB, index), item(pathA, index), node));
     } else {
-      matchedA[match] = 1;
+      tasks.push({
+        pair: true,
+        a: a.items[match] as JsonNode,
+        b: node,
+        pathA: item(pathA, match),
+        pathB: item(pathB, index),
+      });
     }
-  });
-  a.items.forEach((node, index) => {
-    if (!matchedA[index]) {
-      tasks.push(removed(item(pathA, index), item(pathB, index), node));
+  }
+  for (const index of leftA) {
+    if (matchedA[index] !== 2) {
+      tasks.push(removed(item(pathA, index), item(pathB, index), a.items[index] as JsonNode));
     }
-  });
+  }
   return tasks;
 }
 
@@ -358,7 +419,7 @@ function diffByKey(
     const matchA = matchesA[i] as number;
     const nodeA = a.items[matchA] as JsonNode;
     const nodeB = b.items[indexB] as JsonNode;
-    if (!stays[i]) {
+    if (!stays[i] && !normalizer.options.ignoreOrder) {
       ordered.push({
         pair: false,
         change: {

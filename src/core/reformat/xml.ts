@@ -32,16 +32,36 @@ const ATTRIBUTE = /[ \t\r\n]+([^\s=/>"']+)[ \t\r\n]*=[ \t\r\n]*(?:"([^"]*)"|'([^
 const TAG_END = /[ \t\r\n]*(\/?)>$/y;
 const END_TAG = /^<\/([^\s>]+)[ \t\r\n]*>$/;
 
-interface Attribute {
+export interface Attribute {
   name: string;
+  /** as written: references not decoded */
   value: string;
   quote: '"' | "'";
 }
 
-interface StartTag {
+export interface StartTag {
   name: string;
   attributes: Attribute[];
   selfClosing: boolean;
+}
+
+/** A problem a handler finds in a token; the reader reports it with the token's line and column. */
+export class XmlProblem extends Error {}
+
+/**
+ * Receives the tokens of `XmlReader`: the printer (Reformat) or the tree builder (structural diff). Text is passed
+ * as written (references not decoded, CDATA with its `<![CDATA[` `]]>`).
+ */
+export interface XmlHandler {
+  start(tag: StartTag, line: number): void;
+  /** closes the current element; returns a problem if the end tag doesn't match */
+  end(name: string): string | null;
+  text(source: string, cdata: boolean): void;
+  /** comments, processing instructions, declarations */
+  other(text: string): void;
+  /** the innermost element that is still open */
+  openElement(): { name: string; line: number } | undefined;
+  result(): SinkResult;
 }
 
 interface Frame {
@@ -53,7 +73,7 @@ interface Frame {
 }
 
 class XmlReader implements TextSink {
-  private readonly printer: XmlPrinter;
+  private readonly printer: XmlHandler;
   /** unscanned input; a pending token always starts at index 0 */
   private buffer = '';
   /** scanned pieces of the pending token from earlier chunks */
@@ -69,8 +89,8 @@ class XmlReader implements TextSink {
   private line = 1;
   private column = 1;
 
-  constructor(options: XmlOptions) {
-    this.printer = new XmlPrinter(options);
+  constructor(handler: XmlHandler) {
+    this.printer = handler;
   }
 
   push(chunk: string): void {
@@ -166,6 +186,15 @@ class XmlReader implements TextSink {
   }
 
   private token(kind: TokenKind, text: string): void {
+    try {
+      this.dispatch(kind, text);
+    } catch (error) {
+      throw error instanceof XmlProblem ? this.errorIn(text, 0, error.message) : error;
+    }
+    this.advance(text);
+  }
+
+  private dispatch(kind: TokenKind, text: string): void {
     switch (kind) {
       case 'text':
         this.printer.text(text, false);
@@ -190,7 +219,6 @@ class XmlReader implements TextSink {
       default:
         this.printer.other(text);
     }
-    this.advance(text);
   }
 
   private parseStart(text: string): StartTag {
@@ -285,7 +313,7 @@ function classify(buffer: string, pos: number, final: boolean): TokenKind | null
   return head.length < 2 && !final ? null : 'tag';
 }
 
-class XmlPrinter {
+class XmlPrinter implements XmlHandler {
   private readonly writer: LineWriter;
   private readonly canonical: boolean;
   private readonly attributesPerLine: boolean;
@@ -490,6 +518,10 @@ const ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"'
 const REFERENCE = /&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([A-Za-z_][\w.-]*));/g;
 
 /** Decodes character references and the predefined entities; unknown entities stay as written. */
+export function decodeReferences(text: string): string {
+  return text.includes('&') ? decode(text, (char) => char) : text;
+}
+
 function decode(text: string, escape: (char: string) => string): string {
   let out = '';
   let last = 0;
@@ -535,5 +567,10 @@ function escapeAttribute(value: string): string {
 }
 
 export function createXmlFormatter(options: XmlOptions): TextSink {
-  return new XmlReader(options);
+  return new XmlReader(new XmlPrinter(options));
+}
+
+/** The tokenizer with another handler (the tree builder of the structural diff). */
+export function createXmlTokenReader(handler: XmlHandler): TextSink {
+  return new XmlReader(handler);
 }

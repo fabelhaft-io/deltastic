@@ -1,4 +1,12 @@
-import { childOf, displayPath, escapeSegment, nodeAt, parsePointer, type JsonNode } from '../../model/tree.ts';
+import {
+  childOf,
+  displayPath,
+  escapeSegment,
+  nodeAt,
+  parsePointer,
+  type JsonNode,
+  type PathStyle,
+} from '../../model/tree.ts';
 import type { TreeDiffOptions } from '../../normalize/tree.ts';
 import type { TreeChange, TreeDiff, TreeStats } from './diff.ts';
 
@@ -11,6 +19,8 @@ export type TreeExportFormat = 'json' | 'csv' | 'patch';
 
 export interface TreeExportInput {
   diff: TreeDiff;
+  /** how the CSV shows paths */
+  style?: PathStyle;
   rootA: JsonNode | null;
   rootB: JsonNode | null;
   options: TreeDiffOptions;
@@ -141,7 +151,7 @@ function csvField(text: string): string {
  * One row per change: number, kind, readable path, JSON Pointer, A, B (compact JSON), where a moved element was.
  * No cell can start a formula: values are JSON (strings quoted), paths start with `$` or `/`.
  */
-function exportCsv({ diff, rootA, rootB }: TreeExportInput): Blob {
+function exportCsv({ diff, rootA, rootB, style = 'json' }: TreeExportInput): Blob {
   const out = new Writer();
   out.write('﻿number,kind,path,json_pointer,a,b,moved_from\r\n');
   diff.changes.forEach((change, index) => {
@@ -149,11 +159,11 @@ function exportCsv({ diff, rootA, rootB }: TreeExportInput): Blob {
     const fields = [
       String(index + 1),
       change.kind,
-      displayPath(pointer, change.kind === 'removed' ? rootA : rootB),
+      displayPath(pointer, change.kind === 'removed' ? rootA : rootB, style),
       pointer,
       change.a && change.kind !== 'moved' ? serializeToString(change.a) : '',
       change.b && change.kind !== 'moved' ? serializeToString(change.b) : '',
-      change.kind === 'moved' && change.pathA !== undefined ? displayPath(change.pathA, rootA) : '',
+      change.kind === 'moved' && change.pathA !== undefined ? displayPath(change.pathA, rootA, style) : '',
     ];
     out.write(`${fields.map(csvField).join(',')}\r\n`);
   });
