@@ -8,6 +8,11 @@ import type { ChangeEntry, ChangeFilter, ChangeKind } from '../core/diff/text/ch
 import type { Row, RowLine, ViewMode } from '../core/diff/text/layout.ts';
 import type { SearchHit } from '../core/diff/text/search.ts';
 import type { ReformatInfo, ReformatSettings } from '../core/reformat/prepare.ts';
+import type { StructureSettings, TreeSummary } from '../core/diff/tree/compare.ts';
+import type { TreeChangeKind } from '../core/diff/tree/diff.ts';
+import type { TreeChangeEntry, TreeChangeFilter, TreeRow } from '../core/diff/tree/view.ts';
+import type { TreeExportFormat } from '../core/diff/tree/export.ts';
+import type { PatternGroup } from '../core/analyze/patterns.ts';
 
 /** What one request type takes and returns. */
 export interface RequestSpec {
@@ -16,7 +21,10 @@ export interface RequestSpec {
 }
 
 export type CompareResult =
-  | { kind: 'text'; summary: TextSummary; reformat: ReformatInfo }
+  /** `structureError`: the files are JSON but one has a syntax error, so they were compared as text */
+  | { kind: 'text'; summary: TextSummary; reformat: ReformatInfo; structureError: string | null }
+  /** JSON / JSON5 compared by structure */
+  | { kind: 'tree'; summary: TreeSummary }
   /** not compared as text: a binary file, or above the hard size limit - only byte by byte */
   | { kind: 'bytes'; reason: 'binary' | 'too-large'; bytes: BytesComparison };
 
@@ -45,11 +53,38 @@ export type LocatedHit = SearchHit & { row: number; folded: number | null };
 export type DeltasticRequests = {
   /** `names`: the file names, for format detection by extension */
   compare: {
-    params: { a: Blob; b: Blob; names: { a: string; b: string }; options: TextDiffOptions; reformat: ReformatSettings };
+    params: {
+      a: Blob;
+      b: Blob;
+      names: { a: string; b: string };
+      options: TextDiffOptions;
+      reformat: ReformatSettings;
+      structure: StructureSettings;
+    };
     result: CompareResult;
   };
   /** a side's text as compared - reformatted, if it was - for "Download formatted" */
   formatted: { params: { side: 'a' | 'b' }; result: Blob };
+
+  // the tree view of a structural comparison
+  /** the tree collapsed to the changes; `collapsed`: change-tree nodes that are closed */
+  treeLayout: { params: { collapsed: number[] }; result: LayoutInfo };
+  treeRows: { params: { layoutId: number; from: number; count: number }; result: { from: number; rows: TreeRow[] } };
+  treeRuler: { params: { layoutId: number; buckets: number }; result: Uint8Array };
+  /** the change-tree node of change `number` (1-based) and its ancestors, to open them and show it */
+  treeNodeOf: { params: { number: number }; result: { node: number; ancestors: number[] } | null };
+  /** the row of a node in a layout, -1 if hidden */
+  treeRowOf: { params: { layoutId: number; node: number }; result: number };
+  /** `group`: only the changes of a pattern group (from `treePatterns`), instead of `filter` */
+  treeChanges: {
+    params: { from: number; count: number; filter: TreeChangeFilter; group: number | null };
+    result: { from: number; entries: TreeChangeEntry[] };
+  };
+  treeCounts: { params: Record<string, never>; result: Record<TreeChangeKind, number> };
+  /** the change patterns, largest first, at most `limit` groups; `total`: all groups */
+  treePatterns: { params: { limit: number }; result: { groups: PatternGroup[]; total: number } };
+  /** the changes as a file: JSON, CSV or JSON Patch */
+  treeExport: { params: { format: TreeExportFormat; names: { a: string; b: string } }; result: Blob };
   /** `context: null` shows all lines */
   layout: { params: { mode: ViewMode; context: number | null; expanded: number[] }; result: LayoutInfo };
   rows: { params: { layoutId: number; from: number; count: number }; result: { from: number; rows: Row[] } };

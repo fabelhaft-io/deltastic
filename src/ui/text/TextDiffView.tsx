@@ -52,6 +52,8 @@ export function TextDiffView({ client, summary }: TextDiffViewProps) {
   const [currentChange, setCurrentChange] = useState<number | null>(null);
   const [search, setSearch] = useState<AppliedSearch | null>(null);
   const [currentHit, setCurrentHit] = useState<LocatedHit | null>(null);
+  // the hit the last step went to, before it is shown: quick steps add up instead of starting from the same hit
+  const stepIndex = useRef<number | null>(null);
   /** a search hit to show once the layout with its fold expanded has arrived */
   const pendingHit = useRef<number | null>(null);
   /** the last jump (change, search hit, changes list): `n` / `p` continue from it unless the user scrolled */
@@ -79,6 +81,7 @@ export function TextDiffView({ client, summary }: TextDiffViewProps) {
   const resetRows = () => {
     setCursor(null);
     setCurrentHit(null);
+    stepIndex.current = null;
     setCurrentChange(null);
     lastJump.current = null;
   };
@@ -203,14 +206,17 @@ export function TextDiffView({ client, summary }: TextDiffViewProps) {
       }
       try {
         let hit: LocatedHit | null;
-        if (currentHit) {
+        const from = stepIndex.current ?? currentHit?.index ?? null;
+        if (from !== null) {
           const delta = direction === 'next' ? 1 : -1;
-          hit = await requestHit({ index: (currentHit.index + delta + search.total) % search.total });
+          stepIndex.current = (from + delta + search.total) % search.total;
+          hit = await requestHit({ index: stepIndex.current });
         } else {
           // the first step starts at the cursor or the top of the view, and wraps around
           hit =
             (await requestHit({ row: cursor ?? first, direction })) ??
             (await requestHit({ index: direction === 'next' ? 0 : search.total - 1 }));
+          stepIndex.current ??= hit?.index ?? null;
         }
         if (hit) {
           showHit(hit);
@@ -225,6 +231,7 @@ export function TextDiffView({ client, summary }: TextDiffViewProps) {
   const onSearch = useCallback((applied: AppliedSearch | null) => {
     setSearch(applied);
     setCurrentHit(null);
+    stepIndex.current = null;
     pendingHit.current = null;
   }, []);
 
@@ -555,7 +562,7 @@ export function TextDiffView({ client, summary }: TextDiffViewProps) {
         </div>
         {layout && list.viewportHeight > 0 && (
           <Ruler
-            client={client}
+            load={(buckets) => client.request('ruler', { layoutId: layout.layoutId, buckets }, { key: 'ruler' })}
             layout={layout}
             height={list.viewportHeight}
             first={first}

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { RULER } from '../../core/diff/text/layout.ts';
-import { RequestError, type WorkerClient } from '../../worker/client.ts';
-import type { DeltasticRequests, LayoutInfo } from '../../worker/protocol.ts';
+import { RequestError } from '../../worker/client.ts';
 
 interface RulerProps {
-  client: WorkerClient<DeltasticRequests>;
-  layout: LayoutInfo;
+  /** the marks of the current layout, one flag byte (see `RULER`) per bucket */
+  load: (buckets: number) => Promise<Uint8Array>;
+  layout: { layoutId: number; totalRows: number };
   /** CSS pixels, one bucket per pixel */
   height: number;
   first: number;
@@ -19,15 +19,14 @@ const WIDTH = 14;
  * Overview ruler: where in the whole diff the changes are (left half: changed in A, right half: changed in B),
  * plus the visible window. Click to jump. The marks come from the worker, one byte per pixel row.
  */
-export function Ruler({ client, layout, height, first, visibleRows, onJump }: RulerProps) {
+export function Ruler({ load, layout, height, first, visibleRows, onJump }: RulerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [marks, setMarks] = useState<{ layoutId: number; data: Uint8Array } | null>(null);
   const buckets = Math.max(1, Math.floor(height));
 
   useEffect(() => {
     let active = true;
-    client
-      .request('ruler', { layoutId: layout.layoutId, buckets }, { key: 'ruler' })
+    load(buckets)
       .then((data) => active && setMarks({ layoutId: layout.layoutId, data }))
       .catch((reason: unknown) => {
         if (!(reason instanceof RequestError && (reason.code === 'superseded' || reason.code === 'cancelled'))) {
@@ -37,7 +36,9 @@ export function Ruler({ client, layout, height, first, visibleRows, onJump }: Ru
     return () => {
       active = false;
     };
-  }, [client, layout.layoutId, buckets]);
+    // `load` belongs to the layout: a new layout id is what makes new marks necessary
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout.layoutId, buckets]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

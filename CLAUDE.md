@@ -8,12 +8,14 @@ Guidance for Claude Code when working in this repository.
 files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
 changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
 
-**Current state: M1 (text diff) and M2 (Reformat).** Any two text files (or pasted text) are compared
-line by line with a word diff inside changed lines, shown in a windowed side-by-side / unified view with folding,
-change navigation, search, a keyboard cursor, horizontal scrolling, an overview ruler, a line detail panel and a
-"changed values" list. JSON, JSON5, XML and CSV / TSV can be reformatted (pretty-printed, canonical, or for CSV
-normalized in one of three layouts) before the line diff. Binary files and files above the hard limit fall back to a byte comparison
-(`core/diff/bytes.ts`). No structural diff (tree, table) exists yet. Follow the stack
+**Current state: M1 (text diff), M2 (Reformat) and M3 (structural JSON diff).** Any two text files (or pasted
+text) are compared line by line with a word diff inside changed lines, shown in a windowed side-by-side / unified
+view with folding, change navigation, search, a keyboard cursor, horizontal scrolling, an overview ruler, a line
+detail panel and a "changed values" list. JSON, JSON5, XML and CSV / TSV can be reformatted (pretty-printed,
+canonical, or for CSV normalized in one of three layouts) before the line diff. **JSON / JSON5** files are compared
+by structure by default (see "Structural diff"): a tree collapsed to the changes, a change list, change patterns
+and exports (JSON, CSV, JSON Patch). Binary files and files above the hard limit fall back to a byte comparison
+(`core/diff/bytes.ts`). XML and tables have no structural diff yet. Follow the stack
 and layout below; if a decision here turns out to be wrong, change this file in the same commit. The order of
 work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 
@@ -60,7 +62,8 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
     result is marked inexact. jsdiff works on strings / arrays of strings, recurses and can only give up as a whole
     (`timeout` returns nothing), and it can't checkpoint for the worker queue. Word diff inside a changed line
     (`core/diff/text/words.ts`) uses the same sequence diff on tokens.
-  - JSON5: `json5`
+  - JSON5: **own lexer** (`core/reformat/json.ts`, shared by Reformat and the tree parser), not `json5`: it
+    streams, keeps number literals exact and reports errors with line / column like the rest.
   - XML: `fast-xml-parser` - runs in a worker (`DOMParser` is **not** available in Web Workers)
   - CSV / TSV: `papaparse` (MIT) - runs in a worker, streaming, delimiter detection
   - Excel: `exceljs` (MIT). Note: the SheetJS community edition on the npm registry is outdated; current versions are
@@ -105,16 +108,19 @@ file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> ana
 ```
 src/
   core/                 # framework-free, no DOM: runs in the worker, in tests and (later) in a CLI
-    model/              # TaskContext (checkpoint / progress / cancel); later Lines, Tree, Table, Change, DiffOptions
-    formats/            # one module per format -> model; text/: decoding (BOM, UTF-8, windows-1252), line splitting
+    model/              # TaskContext (checkpoint / progress / cancel); tree.ts: JsonNode, PathRef, JSON Pointers
+    formats/            # one module per format -> model; text/: decoding (BOM, UTF-8, windows-1252), line splitting;
+                        #   json/parse.ts: JSON / JSON5 -> tree
     reformat/           # lexers + pretty-printers / canonicalizers for the text view
-    normalize/          # ignore paths, case, whitespace, number formats, array matching
+    normalize/          # tree.ts: options (ignore paths, key case, empty = missing, array rules) + subtree hashes
     diff/               # bytes, sequence (the line / token diff); text/: compare, word diff, layout (rows, folds,
                         #   ruler, navigation, line <-> row), search, changes (the "changed values" list);
-                        #   later treeDiff, tableDiff -> Change[]
+                        #   tree/: diff, view (change tree, layout, ruler, change list), compare, export;
+                        #   later tableDiff
     limits.ts           # soft / hard size limits per format (measured with bench/)
-    analyze/            # aggregates for the views: patterns, schema, stats, heatmap / ruler data
-    export/             # JSON, CSV, JSON Patch (RFC 6902)
+    analyze/            # aggregates for the views: patterns.ts (change patterns), keys.ts (array key
+                        #   suggestions); later schema, stats, heatmap
+                        # (exports live next to their diff for now: diff/tree/export.ts)
   worker/               # owns the data, parses + diffs, answers page requests, posts progress
     protocol.ts         # message types + the request map, shared by UI and worker (see "Worker protocol")
     dispatcher.ts       # worker side: work queue, priorities, supersede, cancel, throttled progress
@@ -124,6 +130,8 @@ src/
   ui/                   # React: file input (drag & drop, paste), options, comparison state, pages (#/licenses)
     text/               # text result: summary, TextDiffView (windowed rows), DiffRow, Ruler, LineDetail,
                         #   SearchBar, ChangesList; useWindowedList / usePages (windowing + page cache, shared)
+    tree/               # structural result: TreeResult (summary, suggestions, exports), TreePatterns,
+                        #   TreeDiffView (windowed change tree + Ruler), TreeChangesList
 e2e/                    # Playwright tests against the production build (privacy / CSP, end to end)
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
@@ -138,7 +146,10 @@ bench/                  # generators for large synthetic files + time / memory m
 
 - Three shapes: **Lines** (text), **Tree** (JSON, JSON5, XML), **Table** (CSV / TSV; Excel: a **Workbook** with one
   Table per sheet).
-- A change: `{ path, kind: 'added' | 'removed' | 'changed' | 'moved', oldValue?, newValue? }`.
+- A tree change (`core/diff/tree/diff.ts`): `{ kind: 'added' | 'removed' | 'changed' | 'moved', path, pathA?, a, b }`
+  with the nodes themselves as `a` / `b` (no copies). `path` is where the change is in B; for `removed` it is B's
+  parent path plus A's key / index (so the change sits under the element it belongs to). `pathA` is the place in A
+  (for `added`: A's parent path plus B's key / index, which JSON Patch needs with `ignoreKeyCase`).
 - **Paths are JSON Pointers** (RFC 6901) for trees, so the JSON Patch export needs no translation. The UI may
   render them more readably (`$.items[3].price`, XPath-like for XML). Tables use
   `/<sheet>/<row key>/<column header>` (CSV without the sheet).
@@ -148,7 +159,7 @@ bench/                  # generators for large synthetic files + time / memory m
 - **JSON**: object key order is never a difference. Arrays are compared by position by default; options: as a
   set, or matched by a key field (per path). Note that `JSON.parse` loses precision above 2^53: big integers must
   not show up as false (or hidden) changes - parse losslessly or keep the source text of numbers.
-- **JSON5**: parsed with `json5` into the same Tree as JSON, so JSON and JSON5 files can be compared with each
+- **JSON5**: parsed by the own lexer into the same Tree as JSON, so JSON and JSON5 files can be compared with each
   other. Comments and formatting are not compared (only in the text view).
 - **XML**: one documented tree convention - attributes as `@name`, text as `#text`, repeated child elements as
   arrays, namespaces kept as prefixes or stripped (option). Attribute order is never a difference; sibling element
@@ -218,13 +229,55 @@ How it is built:
   the comparison. A banner above the diff states what was applied and why, the notes (once if both sides say the
   same), and offers "Download formatted A / B" (the worker's lines as a Blob, LF line breaks).
 
+### Structural diff (JSON / JSON5)
+
+- **When**: both sides are JSON / JSON5 (detected, or chosen as the Reformat format) and "JSON: Compare by
+  structure" is on (default). A syntax error on either side falls back to the text diff, with the reason above it
+  (`structureError`). An empty side counts as the other side's format.
+- **Tree** (`core/model/tree.ts`, `core/formats/json/parse.ts`): `JsonScalar` (kind + the canonical JSON literal:
+  numbers exact as text - `1.0`, `1e0` and `0x1` are all `1`, big integers keep every digit), `JsonObject` (keys and
+  values in file order, duplicates kept, the last one counts), `JsonArray`. Built iteratively (deep nesting can't
+  overflow the stack). Paths are `PathRef` linked lists while diffing, JSON Pointers in results, `$.items[3].price`
+  in the UI.
+- **Options** (`core/normalize/tree.ts`, `TreeDiffOptions`): ignored paths (pointers, `*` = any one segment), key
+  case, empty = missing (`null`, `""`, `[]`, `{}` count as absent), array rules per path (`/items by id`,
+  `/tags as set`, `/rows by position`; the first match wins, `*` allowed). `TreeNormalizer.hash` gives every node a
+  53-bit hash under these options (objects order-independent, `set` arrays as a multiset sum), computed iteratively.
+- **Diff** (`core/diff/tree/diff.ts`): an explicit task stack, equal hashes skipped; changes come out in document
+  order (B's members, then what only A has). Arrays: **position** (the sequence diff on interned element hashes;
+  elements inside a replaced block are paired by index and compared in depth), **set** (multiset matching by hash),
+  **key** (a map by key value; elements that keep their relative order (LIS) are not moved, the rest is `moved`).
+  `exact: false` if an array hit the sequence diff's budget. Checkpoints every 4,096 pairs.
+- **View** (`core/diff/tree/view.ts`): a change tree (only paths that lead to a change; what only A has is a leaf of
+  its own, never merged with B's element at the same index) with "… N unchanged" per branch; a `TreeLayout` per
+  expand state (depth-first rows, ruler marks); the flat change list with kind filters, numbers stable across
+  filters. The UI (`ui/tree/`) requests rows and changes page by page like the text view; Previous / Next and a
+  click in the list reveal the change in the tree (its ancestors are opened).
+- **Patterns** (`core/analyze/patterns.ts`, computed on the first request): changes grouped by kind and wildcard
+  path (array indices as `*`, found by walking the tree, so numeric object keys stay keys), largest first. Per group
+  the findings, best first: scale (`+5.0 %`, tolerant of rounding to the decimals the values are written with) or
+  shift (`+5`), type changes (`number → string (same value)`), null / empty, value mappings (`"EUR" → "USD"`, only
+  if nothing else explains every change), repeated added / removed values. Partial findings say so: `+5 (9 of 10)`.
+  Clicking a group filters the change list to it and shows its first change in the tree.
+- **Key suggestions** (`core/analyze/keys.ts`): an array without a rule whose changed objects were paired by
+  position records a sample of the pairs. If a member identifies the elements (a scalar in 90 % of them, unique per
+  side, half of B's values also in A; `id`, `sku`, `...Id` win ties) and the pairs disagree on it, elements were
+  inserted or removed: the summary offers "Match by <key>", which adds the rule and compares again.
+- **Exports** (`core/diff/tree/export.ts`, request `treeExport`, built as a Blob in the worker): JSON (options,
+  stats and every change with full values, one per line), CSV (number, kind, readable path, pointer, A, B, moved
+  from; RFC 4180 with a BOM; values are JSON, so no cell starts a formula) and **JSON Patch** that turns A into B:
+  `replace` at A paths, then `remove` last-first, then `add` first-first (B's indices, A's spelling of keys); an
+  array with moves is replaced as a whole. Differences hidden by options are not in it. JSON5's `Infinity` / `NaN`
+  are written as strings. Tested by applying the patch to random documents.
+
 ### Visualizations
 
 Besides the tree (changes only + context) and the text diff:
 
 - **Overview ruler** (where are the changes, click to jump) and **summary header** (counts per kind) on every view.
-- **Grouped change patterns**: paths with wildcards (`$.items[*].price`), identical changes grouped, with
-  detectors for value mappings (`"EUR" -> "€"` 300x), number shifts (all +5 %), type changes, null / empty.
+- **Grouped change patterns** (done for JSON, see "Structural diff"): paths with wildcards (`$.items[*].price`),
+  identical changes grouped, with detectors for value mappings (`"EUR" -> "€"` 300x), number shifts (all +5 %),
+  type changes, null / empty.
 - **Icicle chart** of the structure coloured by change density; **schema diff** (fields, types, occurrence).
 - Tables: **cell heatmap** (downsampled) and **column statistics**.
 - Value views from a pattern group / column: **Sankey** for categories, **histogram / scatter** for numbers,
@@ -280,6 +333,12 @@ Rules:
   ~2 s (5.5 M lines, ~240 MiB kept), canonical ~3.5 s; XML ~2.4 s / ~3.2 s (3.2 M lines, ~160 MiB); CSV ~1.3 s
   per record or field per line, ~1.9 s aligned. Pretty-printing streams, so the text limits apply; canonical and
   aligned CSV are limited to 25 MiB per file.
+- **Tree, measured** (M3; Node 24, `npm run bench:tree`, records with every price +5 %, 1 % removed / added):
+  50 MiB per side parse ~4.5 s (both), diff ~6 s by position (~0.9 M changes - elements after an insertion are
+  paired with their neighbours, hence the key suggestion) or ~5.5 s by key with moves (~0.5 M changes), change tree
+  ~2-3 s, patterns + suggestions ~1-2 s, ~1.9 GiB kept (~40 bytes per byte of JSON). 10 MiB: ~2.5 s in all,
+  ~400 MiB. Hence `LIMITS.tree.hardBytes` = 60 MiB per file: larger JSON is compared as text, with the reason
+  shown. The text soft limit (25 MiB warning) applies too; check both in a browser before the first release.
 - **Text, measured** (M1; Node 24 and Chromium on a desktop): soft limit **25 MiB**, hard limit **150 MiB** per
   file (`core/limits.ts`). Two 150 MiB files: read ~2 s, diff ~6 s (also in the worst case, thanks to the budget),
   ~300 MiB kept in the worker (about one byte per byte of input for ASCII text; non-Latin-1 text needs about
@@ -346,11 +405,14 @@ map from type to params and result; client and dispatcher are typed from it:
 
 ```ts
 type DeltasticRequests = {
-  compare: { params: { a; b; names; options: TextDiffOptions; reformat: ReformatSettings }; result: CompareResult }; // work
+  compare: { params: { a; b; names; options; reformat; structure: StructureSettings }; result: CompareResult }; // work
+  // CompareResult: { kind: 'text'; summary; reformat; structureError } | { kind: 'tree'; summary } | { kind: 'bytes' }
   layout: { params: { mode; context; expanded }; result: LayoutInfo };    // page: rebuilds rows, new layoutId
   rows: { params: { layoutId; from; count }; result: { from; rows: Row[] } };   // page, key 'rows'
   ruler / navigate / lineDetail / changeRow / changes / searchHit / formatted: ...   // page
   search: { params: { query; caseSensitive }; result: { searchId; total } };    // work, key 'search'
+  treeLayout / treeRows / treeRuler / treeNodeOf / treeRowOf / treeChanges / treeCounts: ...  // page (tree view)
+  treePatterns / treeExport: ...                                                 // work
 };
 
 type ClientMessage =                                  // UI -> worker

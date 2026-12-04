@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TextDiffOptions } from '../core/diff/text/compare.ts';
 import type { ReformatSettings } from '../core/reformat/prepare.ts';
+import type { StructureSettings } from '../core/diff/tree/compare.ts';
 import { createClient, RequestError, type Progress, type WorkerClient } from '../worker/client.ts';
 // inline = started from a blob: URL, so the worker inherits the page's Content Security Policy (vite.config.ts)
 import DeltasticWorker from '../worker/main.ts?worker&inline';
@@ -25,6 +26,7 @@ export type ComparisonState =
 export interface CompareSettings {
   options: TextDiffOptions;
   reformat: ReformatSettings;
+  structure: StructureSettings;
 }
 
 /** Runs one comparison per fresh worker; starting a new one or cancelling terminates the previous worker. */
@@ -35,7 +37,7 @@ export function useComparison() {
 
   useEffect(() => () => clientRef.current?.terminate(), []);
 
-  const start = useCallback((a: File, b: File, { options, reformat }: CompareSettings) => {
+  const start = useCallback((a: File, b: File, { options, reformat, structure }: CompareSettings) => {
     clientRef.current?.terminate();
     const client = createClient<DeltasticRequests>(new DeltasticWorker());
     clientRef.current = client;
@@ -46,7 +48,7 @@ export function useComparison() {
     client
       .request(
         'compare',
-        { a, b, names: { a: a.name, b: b.name }, options, reformat },
+        { a, b, names: { a: a.name, b: b.name }, options, reformat, structure },
         { onProgress: (progress) => isCurrent() && setState({ status: 'running', progress }) },
       )
       .then((result) => {

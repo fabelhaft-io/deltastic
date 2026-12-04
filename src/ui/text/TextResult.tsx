@@ -10,13 +10,20 @@ interface TextResultProps {
   client: WorkerClient<DeltasticRequests>;
   summary: TextSummary;
   reformat: ReformatInfo;
+  /** the files are JSON, but could not be compared by structure */
+  structureError?: string | null;
   names: { a: string; b: string };
 }
 
-export function TextResult({ client, summary, reformat, names }: TextResultProps) {
+export function TextResult({ client, summary, reformat, structureError = null, names }: TextResultProps) {
   return (
     <section className="text-result" aria-label="Result">
       <Summary summary={summary} names={names} />
+      {structureError && (
+        <div className="reformat-notice problem" data-testid="structure-error">
+          <p>Compared as text: {structureError}.</p>
+        </div>
+      )}
       <ReformatNotice client={client} info={reformat} names={names} />
       <TextDiffView client={client} summary={summary} />
     </section>

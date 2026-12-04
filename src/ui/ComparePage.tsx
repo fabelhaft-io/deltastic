@@ -2,6 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
 import { LIMITS } from '../core/limits.ts';
 import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
+import { DEFAULT_STRUCTURE_SETTINGS } from '../core/diff/tree/compare.ts';
+import type { ArrayRule } from '../core/normalize/tree.ts';
 import type { Progress } from '../worker/client.ts';
 import { FileSlot } from './FileSlot.tsx';
 import { formatBytes, formatNumber } from './format.ts';
@@ -9,9 +11,14 @@ import { EMPTY_SLOT, inputToFile, sameInput, slotInput, type Input, type SlotSta
 import { OptionsBar } from './OptionsBar.tsx';
 import { BytesResult } from './text/BytesResult.tsx';
 import { TextResult } from './text/TextResult.tsx';
+import { TreeResult } from './tree/TreeResult.tsx';
 import { useComparison, type CompareSettings } from './useComparison.ts';
 
-const DEFAULT_SETTINGS: CompareSettings = { options: DEFAULT_TEXT_DIFF_OPTIONS, reformat: DEFAULT_REFORMAT_SETTINGS };
+const DEFAULT_SETTINGS: CompareSettings = {
+  options: DEFAULT_TEXT_DIFF_OPTIONS,
+  reformat: DEFAULT_REFORMAT_SETTINGS,
+  structure: DEFAULT_STRUCTURE_SETTINGS,
+};
 
 export function ComparePage() {
   const [slotA, setSlotA] = useState<SlotState>(EMPTY_SLOT);
@@ -52,6 +59,11 @@ export function ComparePage() {
     }
   }
 
+  function changeSettings(next: CompareSettings) {
+    setSettings(next);
+    rerunIfShown(a, b, next);
+  }
+
   return (
     <>
       <section className="file-slots" aria-label="Files to compare">
@@ -73,13 +85,7 @@ export function ComparePage() {
         <FileSlot label="Changed (B)" side="B" slot={slotB} onChange={setSlotB} />
       </section>
 
-      <OptionsBar
-        settings={settings}
-        onChange={(next) => {
-          setSettings(next);
-          rerunIfShown(a, b, next);
-        }}
-      />
+      <OptionsBar settings={settings} onChange={changeSettings} />
 
       <div className="actions">
         <button type="button" disabled={!a || !b || running} onClick={() => a && b && run(a, b, settings, false)}>
@@ -119,11 +125,28 @@ export function ComparePage() {
           client={state.client}
           summary={state.result.summary}
           reformat={state.result.reformat}
+          structureError={state.result.structureError}
           names={state.names}
+        />
+      )}
+      {state.status === 'done' && state.result.kind === 'tree' && (
+        <TreeResult
+          key={state.run}
+          client={state.client}
+          summary={state.result.summary}
+          names={state.names}
+          onMatchByKey={({ path, key }) => changeSettings(withArrayRule(settings, { path, mode: 'key', key }))}
         />
       )}
     </>
   );
+}
+
+/** The settings with a rule for one array path, replacing an earlier rule for the same path. */
+function withArrayRule(settings: CompareSettings, rule: ArrayRule): CompareSettings {
+  const { structure } = settings;
+  const arrays = [...structure.options.arrays.filter((existing) => existing.path !== rule.path), rule];
+  return { ...settings, structure: { ...structure, options: { ...structure.options, arrays } } };
 }
 
 const PHASES: Record<string, string> = {
@@ -132,6 +155,9 @@ const PHASES: Record<string, string> = {
   'format A': 'Reading and formatting A',
   'format B': 'Reading and formatting B',
   read: 'Reading',
+  'parse A': 'Reading A',
+  'parse B': 'Reading B',
+  compare: 'Comparing',
   index: 'Indexing lines',
   diff: 'Comparing',
 };

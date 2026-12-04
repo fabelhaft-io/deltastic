@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
 import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
+import { DEFAULT_STRUCTURE_SETTINGS } from '../core/diff/tree/compare.ts';
 import { immediateContext } from '../core/model/task.ts';
 import { createHandlers } from './handlers.ts';
-import { StaleError, unwrapTransfer } from './protocol.ts';
+import { StaleError, unwrapTransfer, type WithTransfer } from './protocol.ts';
+import { LIMITS } from '../core/limits.ts';
 
 const ctx = immediateContext();
 const settings = {
   names: { a: 'a.txt', b: 'b.txt' },
   options: DEFAULT_TEXT_DIFF_OPTIONS,
   reformat: DEFAULT_REFORMAT_SETTINGS,
+  structure: DEFAULT_STRUCTURE_SETTINGS,
 };
 
 describe('handlers', () => {
@@ -82,5 +85,100 @@ describe('handlers', () => {
     // filtered: the numbers stay those of the full list
     const added = unwrapTransfer(await handlers.changes.run({ from: 0, count: 10, filter: 'insert' }, ctx)).value;
     expect(added.entries.map((entry) => entry.number)).toEqual([2]);
+  });
+});
+
+describe('structural comparison', () => {
+  /** A handler's result without the transfer wrapper. */
+  const value = async <T>(outcome: Promise<T | WithTransfer<T>> | T | WithTransfer<T>): Promise<T> =>
+    unwrapTransfer<T>(await outcome).value;
+  it('compares JSON files by structure and pages through the tree and the changes', async () => {
+    const handlers = createHandlers();
+    const ctx = immediateContext();
+    const result = await value(
+      handlers.compare.run(
+        {
+          ...settings,
+          names: { a: 'a.json', b: 'b.json5' },
+          a: new Blob(['{"name": "x", "items": [1, 2], "old": true}']),
+          b: new Blob(["{items: [1, 3], name: 'x', new: null}"]),
+        },
+        ctx,
+      ),
+    );
+    expect(result).toMatchObject({ kind: 'tree', summary: { stats: { added: 1, removed: 1, changed: 1, moved: 0 } } });
+    expect(result.kind === 'tree' && result.summary.b.format).toBe('json5');
+
+    const layout = await value(handlers.treeLayout.run({ collapsed: [] }, ctx));
+    const { rows } = await value(handlers.treeRows.run({ layoutId: layout.layoutId, from: 0, count: 50 }, ctx));
+    expect(rows.map((row) => `${'  '.repeat(row.depth)}${row.label || '…'} ${row.kind}`)).toEqual([
+      '$ branch',
+      '  items branch',
+      '    [1] changed',
+      '    … unchanged',
+      '  new added',
+      '  old removed',
+      '  … unchanged',
+    ]);
+    const { entries } = await value(handlers.treeChanges.run({ from: 0, count: 10, filter: 'all', group: null }, ctx));
+    expect(entries.map((entry) => `${entry.kind} ${entry.display} ${entry.a ?? ''} ${entry.b ?? ''}`)).toEqual([
+      'changed $.items[1] 2 3',
+      'added $.new  null',
+      'removed $.old true ',
+    ]);
+    // patterns, and the changes of one group
+    const { groups, total } = await value(handlers.treePatterns.run({ limit: 2 }, ctx));
+    expect(total).toBe(3);
+    expect(groups.map((group) => group.display)).toEqual(['$.items[*]', '$.new']);
+    const inGroup = await value(handlers.treeChanges.run({ from: 0, count: 10, filter: 'all', group: 1 }, ctx));
+    expect(inGroup.entries.map((entry) => entry.number)).toEqual([2]);
+    // collapsing a node hides its children; a newer layout makes the old one stale
+    const collapsed = await value(handlers.treeLayout.run({ collapsed: [rows[1]?.node ?? -1] }, ctx));
+    expect(collapsed.totalRows).toBe(5);
+    expect(() => handlers.treeRows.run({ layoutId: layout.layoutId, from: 0, count: 1 }, ctx)).toThrow(StaleError);
+  });
+
+  it('falls back to the text diff when a JSON file is broken, and says why', async () => {
+    const result = await value(
+      createHandlers().compare.run(
+        { ...settings, names: { a: 'a.json', b: 'b.json' }, a: new Blob(['{"a": 1}']), b: new Blob(['{"a": }']) },
+        immediateContext(),
+      ),
+    );
+    expect(result).toMatchObject({
+      kind: 'text',
+      structureError: 'B is not valid JSON (line 1, column 7: expected a value, found "}")',
+    });
+  });
+
+  it('compares JSON as text when structure is switched off', async () => {
+    const result = await value(
+      createHandlers().compare.run(
+        {
+          ...settings,
+          structure: { ...settings.structure, enabled: false },
+          names: { a: 'a.json', b: 'b.json' },
+          a: new Blob(['{"a": 1}']),
+          b: new Blob(['{"a": 2}']),
+        },
+        immediateContext(),
+      ),
+    );
+    expect(result.kind).toBe('text');
+  });
+
+  it('compares JSON above the tree limit as text, and says why', async () => {
+    // valid JSON, padded with whitespace past the limit
+    const large = new Blob(['{"a": 1}', new Uint8Array(LIMITS.tree.hardBytes + 1).fill(0x20)]);
+    const result = await value(
+      createHandlers().compare.run(
+        { ...settings, names: { a: 'a.json', b: 'b.json' }, a: large, b: new Blob(['{"a": 2}']) },
+        immediateContext(),
+      ),
+    );
+    expect(result).toMatchObject({
+      kind: 'text',
+      structureError: expect.stringContaining('too large to compare by structure'),
+    });
   });
 });

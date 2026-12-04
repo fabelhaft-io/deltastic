@@ -3,6 +3,8 @@ import type { TextFormat } from '../core/formats/detect.ts';
 import type { CsvLayout } from '../core/reformat/csv.ts';
 import type { ReformatMode, ReformatSettings } from '../core/reformat/prepare.ts';
 import type { Indent } from '../core/reformat/output.ts';
+import { useState } from 'react';
+import { formatArrayRules, parseArrayRules, parseIgnorePaths, type TreeDiffOptions } from '../core/normalize/tree.ts';
 import type { CompareSettings } from './useComparison.ts';
 
 interface OptionsBarProps {
@@ -16,6 +18,10 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
   const setReformat = (next: Partial<ReformatSettings>) =>
     onChange({ ...settings, reformat: { ...reformat, ...next } });
   const reformatOff = reformat.mode === 'off';
+  const { structure } = settings;
+  const setStructure = (next: Partial<TreeDiffOptions>) =>
+    onChange({ ...settings, structure: { ...structure, options: { ...structure.options, ...next } } });
+  const structureOff = !structure.enabled;
 
   return (
     <div className="options-bar">
@@ -109,7 +115,126 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
           </select>
         </label>
       </fieldset>
+
+      <fieldset className="options" data-testid="structure-options">
+        <legend>JSON</legend>
+        <label>
+          Compare{' '}
+          <select
+            value={structure.enabled ? 'structure' : 'text'}
+            onChange={(event) =>
+              onChange({ ...settings, structure: { ...structure, enabled: event.target.value === 'structure' } })
+            }
+          >
+            <option value="structure">by structure</option>
+            <option value="text">as text</option>
+          </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={structure.options.ignoreKeyCase}
+            disabled={structureOff}
+            onChange={(event) => setStructure({ ignoreKeyCase: event.target.checked })}
+          />{' '}
+          Ignore key case
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={structure.options.emptyIsMissing}
+            disabled={structureOff}
+            onChange={(event) => setStructure({ emptyIsMissing: event.target.checked })}
+          />{' '}
+          Empty = missing
+        </label>
+        <TextOption
+          label="Ignore"
+          placeholder="/meta/updated, /items/*/etag"
+          title="JSON Pointers to leave out, separated by commas; * matches any key or index"
+          disabled={structureOff}
+          value={structure.options.ignorePaths.join(', ')}
+          parse={(text) => {
+            const { paths, error } = parseIgnorePaths(text);
+            return error ?? (() => setStructure({ ignorePaths: paths }));
+          }}
+        />
+        <TextOption
+          label="Arrays"
+          placeholder="/items by id; /tags as set"
+          title={
+            'How arrays are matched, separated by ";": "/path by <key>" (objects with the same key), ' +
+            '"/path as set" (order ignored), "/path by position" (the default)'
+          }
+          disabled={structureOff}
+          value={formatArrayRules(structure.options.arrays)}
+          parse={(text) => {
+            const { rules, error } = parseArrayRules(text);
+            return error ?? (() => setStructure({ arrays: rules }));
+          }}
+        />
+      </fieldset>
     </div>
+  );
+}
+
+interface TextOptionProps {
+  label: string;
+  placeholder: string;
+  title: string;
+  disabled: boolean;
+  value: string;
+  /** an error message, or the function that applies the text */
+  parse: (text: string) => string | (() => void);
+}
+
+/** A text option applied on Enter or when leaving the field, if it parses; otherwise the problem is shown. */
+function TextOption({ label, placeholder, title, disabled, value, parse }: TextOptionProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const apply = () => {
+    if (draft === null || draft === value) {
+      setDraft(null);
+      setError(null);
+      return;
+    }
+    const result = parse(draft);
+    if (typeof result === 'string') {
+      setError(result);
+    } else {
+      setError(null);
+      setDraft(null);
+      result();
+    }
+  };
+  return (
+    <label className="text-option">
+      {label}{' '}
+      <input
+        type="text"
+        value={draft ?? value}
+        placeholder={placeholder}
+        title={title}
+        disabled={disabled}
+        spellCheck={false}
+        aria-invalid={error !== null}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={apply}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            apply();
+          } else if (event.key === 'Escape') {
+            setDraft(null);
+            setError(null);
+          }
+        }}
+      />
+      {error && (
+        <span className="option-error" role="alert">
+          {error}
+        </span>
+      )}
+    </label>
   );
 }
 

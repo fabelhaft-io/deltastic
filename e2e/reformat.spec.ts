@@ -7,8 +7,10 @@ const data = { name: 'Anna', tags: ['a', 'b'], address: { city: 'Berlin', zip: '
 const MINIFIED = JSON.stringify({ ...data, padding: 'x'.repeat(100) });
 const PRETTY = JSON.stringify({ ...data, padding: 'x'.repeat(100) }, null, 4);
 
+/** Compares two texts; JSON as text (these tests are about Reformat, not the structural comparison). */
 async function compareTexts(page: Page, a: string, b: string) {
   await page.goto('./');
+  await page.getByRole('combobox', { name: /^Compare/ }).selectOption('text');
   await page.getByLabel('Original (A)').fill(a);
   await page.getByLabel('Changed (B)').fill(b);
   await page.getByRole('button', { name: 'Compare', exact: true }).click();

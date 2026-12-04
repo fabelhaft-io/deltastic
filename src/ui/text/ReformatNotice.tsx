@@ -5,6 +5,7 @@ import type { CsvInfo, ReformatInfo } from '../../core/reformat/prepare.ts';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { messageOf } from './requests.ts';
+import { saveBlob } from '../download.ts';
 
 interface ReformatNoticeProps {
   client: WorkerClient<DeltasticRequests>;
@@ -132,15 +133,4 @@ function formattedName(name: string, side: string, extension: string): string {
     return `formatted-${side}.${extension}`;
   }
   return `${name.slice(0, dot)}.formatted${name.slice(dot)}`;
-}
-
-/** Saves a blob the browser's way - a download, nothing leaves the machine. */
-function saveBlob(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  // the download has started from the URL by then
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

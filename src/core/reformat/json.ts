@@ -10,10 +10,11 @@ import { InputPosition, LineWriter, type Indent, type SinkResult, type TextSink 
  * which is a superset of JSON.
  */
 
-type TokenKind = '{' | '}' | '[' | ']' | ':' | ',' | 'string' | 'number' | 'ident' | 'comment' | 'line-comment';
-type Role = 'open' | 'close' | 'key' | 'value' | 'comma' | 'colon' | 'comment' | 'line-comment';
+export type TokenKind = '{' | '}' | '[' | ']' | ':' | ',' | 'string' | 'number' | 'ident' | 'comment' | 'line-comment';
+export type Role = 'open' | 'close' | 'key' | 'value' | 'comma' | 'colon' | 'comment' | 'line-comment';
 
-interface TokenConsumer {
+/** Receives the tokens with their grammatical role; the input is valid JSON5 so far when a token arrives. */
+export interface TokenConsumer {
   token(role: Role, kind: TokenKind, text: string): void;
   finish(): void;
 }
@@ -527,7 +528,8 @@ function compareKeys(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function canonicalScalar(kind: TokenKind, text: string): string {
+/** A scalar token in canonical JSON form: strings decoded and re-encoded, numbers in one exact notation. */
+export function canonicalScalar(kind: TokenKind, text: string): string {
   if (kind === 'string') {
     return JSON.stringify(decodeString(text));
   }
@@ -613,6 +615,11 @@ export function canonicalNumber(text: string): string {
     plain = `${digits[0]}${digits.length > 1 ? `.${digits.slice(1)}` : ''}e${exponent >= 0 ? '+' : '-'}${Math.abs(exponent)}`;
   }
   return sign + plain;
+}
+
+/** A sink that checks and tokenizes JSON / JSON5 and hands the tokens to `consumer` (e.g. a tree builder). */
+export function createJsonTokenReader(consumer: TokenConsumer & { result(): SinkResult }): TextSink {
+  return new JsonReader(consumer);
 }
 
 export function createJsonFormatter(mode: 'pretty' | 'canonical', indent: Indent): TextSink {

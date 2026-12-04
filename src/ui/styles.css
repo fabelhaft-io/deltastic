@@ -848,3 +848,309 @@ button.change-row:hover {
 .change-row .more {
   color: var(--muted);
 }
+
+/* --- JSON options ------------------------------------------------------------------------------------------- */
+
+.text-option {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.4rem;
+}
+
+.text-option input {
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  width: 16rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.text-option input[aria-invalid='true'] {
+  border-color: var(--changed);
+}
+
+.option-error {
+  flex-basis: 100%;
+  color: var(--changed);
+  font-size: 0.8125rem;
+}
+
+/* --- structural (tree) result ------------------------------------------------------------------------------- */
+
+.tree-body {
+  display: flex;
+  gap: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  overflow: hidden;
+}
+
+.tree-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  /* as high as the rows (set by TreeDiffView), at most 70 % of the window */
+  height: min(70vh, max(var(--content-height, 70vh), 3rem));
+  overflow-y: auto;
+  overflow-x: hidden;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75ch;
+  height: 22px; /* ROW_HEIGHT in TreeDiffView.tsx */
+  line-height: 22px;
+  box-sizing: border-box;
+  padding-right: 1ch;
+  white-space: pre;
+  overflow: hidden;
+}
+
+.tree-row .expander {
+  flex: none;
+  width: 2ch;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: center;
+}
+
+.tree-row button.expander:hover {
+  color: var(--accent);
+}
+
+.tree-row .label {
+  flex: none;
+  font-weight: 600;
+}
+
+.tree-row button.label {
+  padding: 0 0.25ch;
+  border: none;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+}
+
+.tree-row button.label:hover {
+  text-decoration: underline;
+}
+
+.tree-row.added .sign {
+  color: var(--changed-b);
+}
+
+.tree-row.removed .sign {
+  color: var(--changed-a);
+}
+
+.tree-row.changed .sign,
+.tree-row.moved .sign {
+  color: var(--accent);
+}
+
+.tree-row .count,
+.tree-row .moved-from,
+.tree-row.unchanged {
+  color: var(--muted);
+}
+
+.tree-row .values {
+  display: inline-flex;
+  gap: 0.75ch;
+  min-width: 0;
+}
+
+.tree-row .value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 0.5ch;
+  border-radius: 0.2rem;
+}
+
+.tree-row .value.side-a {
+  background: var(--bg-a);
+}
+
+.tree-row .value.side-b {
+  background: var(--bg-b);
+}
+
+.tree-row .arrow {
+  color: var(--muted);
+}
+
+.tree-row.current {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tree-change {
+  display: grid;
+  grid-template-columns: 7ch 11ch minmax(10ch, 1.2fr) minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
+  height: 24px; /* ROW_HEIGHT in TreeChangesList.tsx */
+  line-height: 24px;
+  box-sizing: border-box;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  white-space: pre;
+}
+
+.tree-change.head {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 0.375rem 0.375rem 0 0;
+  background: var(--surface);
+}
+
+button.tree-change:hover {
+  background: var(--surface);
+}
+
+.tree-change.current {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tree-change .number {
+  padding-right: 1ch;
+  text-align: right;
+  color: var(--muted);
+}
+
+.tree-change .kind {
+  padding-left: 0.5ch;
+}
+
+.tree-change .kind.added,
+button.chip.added {
+  color: var(--changed-b);
+}
+
+.tree-change .kind.removed,
+button.chip.removed {
+  color: var(--changed-a);
+}
+
+.tree-change .path,
+.tree-change .value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 0.5ch;
+}
+
+.tree-change .value.side-a:not(.empty) {
+  background: var(--bg-a);
+}
+
+.tree-change .value.side-b:not(.empty) {
+  background: var(--bg-b);
+}
+
+.tree-change .value.empty {
+  color: var(--muted);
+}
+
+.tree-change.moved .value {
+  background: none;
+  color: var(--muted);
+}
+
+/* --- change patterns ---------------------------------------------------------------------------------------- */
+
+.tree-patterns header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.tree-patterns h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.tree-patterns ul {
+  margin: 0 0 0.25rem;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  overflow: hidden;
+}
+
+.tree-patterns li + li {
+  border-top: 1px solid var(--border);
+}
+
+button.pattern {
+  display: grid;
+  grid-template-columns: 8ch 11ch minmax(12ch, auto) minmax(0, 1fr);
+  gap: 1ch;
+  width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+button.pattern:hover {
+  background: var(--surface);
+}
+
+button.pattern[aria-pressed='true'] {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--surface);
+}
+
+.pattern .count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.pattern .kind.added {
+  color: var(--changed-b);
+}
+
+.pattern .kind.removed {
+  color: var(--changed-a);
+}
+
+.pattern .path {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}
+
+.pattern .findings {
+  overflow-wrap: anywhere;
+}
+
+button.chip.pattern-chip {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+}

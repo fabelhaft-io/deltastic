@@ -4,6 +4,7 @@ import { createDispatcher, type Handlers } from './dispatcher.ts';
 import { createHandlers } from './handlers.ts';
 import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
 import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
+import { DEFAULT_STRUCTURE_SETTINGS } from '../core/diff/tree/compare.ts';
 import type { ClientMessage, DeltasticRequests, RequestSpec } from './protocol.ts';
 
 /** A worker stand-in that runs the real dispatcher in the same thread, with asynchronous delivery both ways. */
@@ -69,6 +70,7 @@ describe('client', () => {
       names: { a: 'a.txt', b: 'b.txt' },
       options,
       reformat: DEFAULT_REFORMAT_SETTINGS,
+      structure: DEFAULT_STRUCTURE_SETTINGS,
     });
     expect(result).toMatchObject({ kind: 'text', summary: { stats: { modified: 1, changes: 1 } } });
 
