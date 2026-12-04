@@ -1,0 +1,159 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## What this project is
+
+`deltastic` is an open-source, **browser-only** diff tool for **text, JSON, JSON5, XML and Excel (`.xlsx`)**
+files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
+changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
+
+**Current state: documentation only.** No code is scaffolded yet. When scaffolding, follow the stack and layout
+below; if a decision here turns out to be wrong, change this file in the same commit.
+
+## Principles (don't break these)
+
+1. **Client-side only.** No backend, no uploads, no network requests at runtime (`fetch`, XHR, WebSocket,
+   beacons). The production `index.html` carries a CSP `<meta>` tag with `connect-src 'none'` (meta CSP works on
+   any static host, including GitHub Pages, which can't set headers). A feature that needs a server does not go
+   into this app.
+2. **Hosted = local.** One static build, no host-specific code paths. The base path is configurable at build time
+   (GitHub Pages serves under `/deltastic/`).
+3. **No third parties at runtime.** No CDNs, external fonts, analytics, error-reporting services or telemetry.
+   Everything is bundled, so the app also works offline.
+4. **Structure over lines.** Parse -> normalize -> diff the structure. Text diff is one format among others and the
+   fallback for "compare as text", not the base of the other formats.
+5. **Permissive licenses only** for dependencies (MIT, BSD, ISC, Apache-2.0). Check the license before adding a
+   package, and check that it runs in a Web Worker (no DOM access).
+6. **Synthetic test data only.** Fixtures are hand-written or generated; never commit real customer, company or
+   personal data.
+
+## Stack
+
+- **TypeScript** (`strict`), **Vite**, **React**, **npm**, Node.js (current LTS).
+- **Vitest** for unit tests, ESLint + Prettier. Playwright for end-to-end tests once there is a UI worth testing.
+- Libraries (initial choice, all permissively licensed):
+  - text: `diff` (jsdiff) - line diff, then word diff inside changed lines
+  - JSON5: `json5`
+  - XML: `fast-xml-parser` - runs in a worker (`DOMParser` is **not** available in Web Workers)
+  - Excel: `exceljs` (MIT). Note: the SheetJS community edition on the npm registry is outdated; current versions are
+    only published on SheetJS' own CDN - don't add it without discussing that first.
+  - tree diff: own implementation in `core/diff` (needs our normalization options and path format);
+    `jsondiffpatch` is fine for inspiration or rendering, but the change model is ours.
+
+## Commands (once scaffolded)
+
+```bash
+npm install
+npm run dev       # dev server
+npm run build     # static build into dist/
+npm run preview   # serve dist/ locally
+npm test          # vitest
+npm run bench     # generate large synthetic files, measure time and peak memory per format
+npm run lint
+```
+
+## Architecture
+
+```
+file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> views / export
+```
+
+```
+src/
+  core/                 # framework-free, no DOM: runs in the worker, in tests and (later) in a CLI
+    model/              # Lines, Tree, Workbook/Table, Change, DiffOptions
+    formats/            # one module per format: text, json, json5, xml, xlsx -> model
+    normalize/          # ignore paths, case, whitespace, number formats, array matching
+    diff/               # textDiff, treeDiff, tableDiff -> Change[]
+    export/             # JSON, CSV, JSON Patch (RFC 6902)
+  worker/               # Web Worker entry: parse + diff off the main thread, posts progress
+  ui/                   # React: file input (drag & drop, paste), options, views
+test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
+bench/                  # generators for large synthetic files + time / memory measurements
+```
+
+- `core/` must not import from `ui/` or touch the DOM. Keep it usable from Node, so a CLI can reuse it later.
+- Parsing and diffing always run in the **worker**; the main thread only renders. Large inputs show progress and
+  hit explicit, documented limits with a clear message instead of freezing the tab.
+
+### Model
+
+- Three shapes: **Lines** (text), **Tree** (JSON, JSON5, XML), **Workbook** -> **Table** per sheet (Excel).
+- A change: `{ path, kind: 'added' | 'removed' | 'changed' | 'moved', oldValue?, newValue? }`.
+- **Paths are JSON Pointers** (RFC 6901) for trees, so the JSON Patch export needs no translation. The UI may
+  render them more readably (`$.items[3].price`, XPath-like for XML). Tables use
+  `/<sheet>/<row key>/<column header>`.
+
+### Format rules
+
+- **JSON**: object key order is never a difference. Arrays are compared by position by default; options: as a
+  set, or matched by a key field (per path). Note that `JSON.parse` loses precision above 2^53: big integers must
+  not show up as false (or hidden) changes - parse losslessly or keep the source text of numbers.
+- **JSON5**: parsed with `json5` into the same Tree as JSON, so JSON and JSON5 files can be compared with each
+  other. Comments and formatting are not compared (only in the text view).
+- **XML**: one documented tree convention - attributes as `@name`, text as `#text`, repeated child elements as
+  arrays, namespaces kept as prefixes or stripped (option). Attribute order is never a difference; sibling element
+  order is (option to ignore). Disable entity expansion / enforce limits (billion-laughs).
+- **Excel**: sheets matched by name; one header row (configurable); rows matched by key column(s) chosen by the
+  user, by position otherwise; columns matched by header. Compare displayed values by default, formulas as an
+  option; dates as ISO strings; formatting is ignored. Only `.xlsx` for now (no `.xls` / `.ods`).
+- **Text**: UTF-8 by default, honour a BOM; optional ignore whitespace / case / line endings. Any file, including
+  the structured ones, can be compared as text.
+
+## Limits & performance
+
+Target: **two 50 MB files per format on a desktop browser** (Excel lower, see below) without freezing the tab.
+Everything runs on the user's machine, so hosted and local behave the same: the limit is their RAM.
+
+What breaks first, in order - design against these, not against the string length limit (~512 M characters in
+V8, far away):
+
+1. **Memory of parsed structures.** `JSON.parse` / XML parsing yields roughly 3-10x the file size in objects
+   (150-500 MB per 50 MB file). Desktop Chrome caps the JS heap at around 4 GB; mobile browsers, especially
+   iOS Safari, kill tabs far earlier. Never hold more copies than needed. **Excel is the worst case**: an `.xlsx`
+   is a zip, 50 MB can unpack to 500 MB+ of XML, and ExcelJS creates one object per cell.
+2. **Diff complexity.** Myers line diff is O(N*D): fine for large files with few differences, endless for large
+   files that mostly differ - always pass jsdiff's `timeout` / `maxEditLength` and fall back to a coarser result.
+   LCS on arrays is O(n*m) - never on large arrays; match by key or by hash instead (linear).
+3. **Rendering.** Never put the whole file into the DOM: views are virtualized (CodeMirror 6), unchanged regions
+   collapsed and expanded lazily.
+
+Rules:
+
+- **Files go to the worker as `File` objects** (cheap references); the worker reads, parses and diffs them. The main
+  thread never holds file contents, only the change list and small excerpts for display. Use transferables
+  (`ArrayBuffer`) for anything larger that has to cross threads - structured clone copies.
+- **Hash subtrees** (content hash per node, independent of key order and of ignored paths): equal hashes = equal
+  subtree, skipped without a detailed diff. Hashes also make array elements matchable by content in linear time.
+- **The result is the change list**, not two full trees in the UI.
+- **Progress and cancel**: the worker posts progress; cancel is `worker.terminate()`, which also frees its memory
+  at once. Start a fresh worker per comparison.
+- **Explicit limits per format**: a soft limit (warning, the user may continue) and a hard limit (refused) per
+  format, with a message that offers a way out ("compare as text", "choose a key column", ...). Never let the tab
+  run out of memory silently. The numbers live in one place in `core/` and are set by measuring, not guessing.
+- **Benchmarks**: `bench/` generates synthetic files of 1 / 10 / 50 / 100 MB per format (few and many differences)
+  and measures time and peak memory (`npm run bench`). Re-run it when changing a parser or a diff algorithm, and
+  adjust the limits from the results. Generated files go to `bench/out/` (git-ignored), only the generators are
+  committed.
+
+## Hosting & release
+
+- GitHub Actions: lint, test and build on every push; deploy `dist/` to GitHub Pages from `main`.
+- A Docker image (unprivileged nginx serving `dist/` on port 8080) on `ghcr.io/fabelhaft-io/deltastic`
+  for self-hosting.
+- Both serve the identical build - see principle 2.
+
+## Not now (roadmap)
+
+- CSV / TSV (a Table without a workbook - cheap once Excel works).
+- More than two versions (history of one record over time) and database sources such as SQL Server temporal
+  tables. These need a server and must not go into this browser app (principle 1): if they come, they come as a
+  separate, optional component that reuses `core/`.
+- A CLI on top of `core/` (diff in CI, output as JSON).
+
+## Naming
+
+The project is called `deltastic` (lowercase in code, package names, URLs and images; "deltastic" in texts).
+The unscoped npm name `deltastic` is free: publish under it (e.g. `deltastic` for a CLI, `@deltastic/core` if the
+core is ever published separately).
