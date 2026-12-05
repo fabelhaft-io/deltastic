@@ -67,7 +67,14 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
     without recursion and with a **work budget** - a region that exceeds it becomes one replace block and the
     result is marked inexact. jsdiff works on strings / arrays of strings, recurses and can only give up as a whole
     (`timeout` returns nothing), and it can't checkpoint for the worker queue. Word diff inside a changed line
-    (`core/diff/text/words.ts`) uses the same sequence diff on tokens.
+    (`core/diff/text/words.ts`) uses the same sequence diff on tokens. Which lines of a replace block are
+    "modified" (paired, one row, word diff) and which are removed / added is decided after the diff
+    (`core/diff/text/pairing.ts`): a single line between equal lines stays paired; small blocks (up to 2,500 line
+    pairs) are aligned by similarity (Dice coefficient of character pairs, trimmed, case ignored, at least 0.5) and
+    split into replace / delete / insert blocks; large blocks are judged from 64 lines paired by position - mostly
+    dissimilar, they become one delete and one insert. Before, lines were paired by position, so two unrelated files
+    showed as hundreds of thousands of "modified" lines. Cost (Node, 4 M lines, 400k blocks of two lines, one edited
+    and one rewritten): ~2.3 s in memory, ~4.4 s in index mode (runs of blocks are read back with one read each).
   - JSON5: **own lexer** (`core/reformat/json.ts`, shared by Reformat and the tree parser), not `json5`: it
     streams, keeps number literals exact and reports errors with line / column like the rest.
   - XML: **own tokenizer** (`core/reformat/xml.ts`, shared by Reformat, the tree parser and the Excel reader), not

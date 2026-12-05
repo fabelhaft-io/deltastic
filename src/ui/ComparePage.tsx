@@ -296,6 +296,7 @@ const PHASES: Record<string, string> = {
   compare: 'Comparing',
   index: 'Indexing lines',
   diff: 'Comparing',
+  pair: 'Pairing changed lines',
   bytes: 'Comparing the bytes',
 };
 

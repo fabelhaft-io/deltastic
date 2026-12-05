@@ -11,6 +11,8 @@ export interface LineSource {
   readonly length: number;
   /** line `index` (0-based); `''` past the end */
   line(index: number): Promise<string>;
+  /** lines `[from, to)`, clipped to the file */
+  lines(from: number, to: number): Promise<readonly string[]>;
   /** every line in order, in chunks */
   chunks(ctx: TaskContext): AsyncIterable<{ from: number; lines: readonly string[] }>;
 }
@@ -28,6 +30,10 @@ export class MemoryLines implements LineSource {
 
   line(index: number): Promise<string> {
     return Promise.resolve(this.array[index] ?? '');
+  }
+
+  lines(from: number, to: number): Promise<readonly string[]> {
+    return Promise.resolve(this.array.slice(Math.max(0, from), to));
   }
 
   async *chunks(): AsyncIterable<{ from: number; lines: readonly string[] }> {
@@ -72,6 +78,29 @@ export class IndexedLines implements LineSource {
       return '';
     }
     const block = Math.floor(index / BLOCK);
+    return (await this.block(block))[index - block * BLOCK] ?? '';
+  }
+
+  async lines(from: number, to: number): Promise<readonly string[]> {
+    const start = Math.max(0, from);
+    const end = Math.min(this.length, to);
+    if (end - start > 2 * BLOCK) {
+      // a run of lines (pairing reads the changed blocks): one read, not cached
+      return this.read(start, end);
+    }
+    const result: string[] = [];
+    for (let block = Math.floor(start / BLOCK); block * BLOCK < end; block++) {
+      const lines = await this.block(block);
+      const offset = block * BLOCK;
+      for (let i = Math.max(start, offset); i < Math.min(end, offset + BLOCK); i++) {
+        result.push(lines[i - offset] ?? '');
+      }
+    }
+    return result;
+  }
+
+  /** The lines of block `block` (`BLOCK` lines), from the cache or read. */
+  private block(block: number): Promise<string[]> {
     let lines = this.cache.get(block);
     if (lines) {
       // most recently used last
@@ -83,7 +112,7 @@ export class IndexedLines implements LineSource {
       }
     }
     this.cache.set(block, lines);
-    return (await lines)[index - block * BLOCK] ?? '';
+    return lines;
   }
 
   async *chunks(ctx: TaskContext): AsyncIterable<{ from: number; lines: readonly string[] }> {

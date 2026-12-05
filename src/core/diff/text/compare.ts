@@ -2,6 +2,7 @@ import { indexText, internHashes } from '../../formats/text/indexed.ts';
 import { EOL } from '../../formats/text/lines.ts';
 import { lineEndingStyle, type TextEncoding, type TextFile } from '../../formats/text/read.ts';
 import { IndexedLines, MemoryLines, type LineSource } from '../../formats/text/source.ts';
+import { pairSimilarLines } from './pairing.ts';
 import type { TaskContext } from '../../model/task.ts';
 import { diffSequences, type DiffBlock } from '../sequence.ts';
 
@@ -135,7 +136,10 @@ export async function compareTextFiles(
 ): Promise<TextComparison> {
   const { idsA, idsB, idCount } = await internLines(a, b, options, ctx);
   const { blocks, exact } = await diffSequences(idsA, idsB, ctx, { phase: 'diff', idCount });
-  return comparisonOf(memorySide(a), memorySide(b), blocks, exact, options, false);
+  const sideA = memorySide(a);
+  const sideB = memorySide(b);
+  const paired = await pairSimilarLines(blocks, sideA.lines, sideB.lines, ctx);
+  return comparisonOf(sideA, sideB, paired, exact, options, false);
 }
 
 /**
@@ -168,7 +172,10 @@ export async function compareIndexedFiles(
     sizeBytes: index.sizeBytes,
     longestLine: index.longestLine,
   });
-  return comparisonOf(side(a, indexA.index), side(b, indexB.index), blocks, exact, options, true);
+  const sideA = side(a, indexA.index);
+  const sideB = side(b, indexB.index);
+  const paired = await pairSimilarLines(blocks, sideA.lines, sideB.lines, ctx);
+  return comparisonOf(sideA, sideB, paired, exact, options, true);
 }
 
 function memorySide(file: TextFile): TextSide {

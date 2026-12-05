@@ -80,7 +80,8 @@ describe('TextSearch', () => {
   });
 
   it('orders the hits of a replaced block by view mode', async () => {
-    const comparison = await compare('start\nx1\nx2\nend\n', 'start\ny1 x\ny2 x\nend\n');
+    // similar lines, so they are paired
+    const comparison = await compare('start\nx1 abc\nx2 abc\nend\n', 'start\nx y1 abc\nx y2 abc\nend\n');
     const search = await TextSearch.run(comparison, 'x', true, immediateContext());
     const order = (mode: 'split' | 'unified') =>
       [0, 1, 2, 3].map((i) => {

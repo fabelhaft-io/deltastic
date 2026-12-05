@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { splitLines } from '../../formats/text/lines.ts';
 import type { TextFile } from '../../formats/text/read.ts';
 import { immediateContext } from '../../model/task.ts';
+import type { DiffBlock } from '../sequence.ts';
 import { compareTextFiles, DEFAULT_TEXT_DIFF_OPTIONS, normalizeLine, type TextDiffOptions } from './compare.ts';
 import { RULER, TextLayout, type LayoutOptions, type Row } from './layout.ts';
 import { diffWords } from './words.ts';
@@ -94,7 +95,23 @@ describe('TextLayout', () => {
   });
 
   it('pairs replaced lines side by side in split mode and stacks them in unified mode', async () => {
-    const comparison = await compare('x\na\nb\ny\n', 'x\nA\ny\n');
+    const paired = await compare('x\na\nb\ny\n', 'x\nA\ny\n');
+    // a small block is aligned: a pairs with A (case only), b has no partner and is removed
+    expect(render(await layout(paired, { context: Infinity }).rows(0, 10))).toEqual([
+      '= x | x',
+      '~ a | A',
+      '- b | ·',
+      '= y | y',
+    ]);
+    // a replaced block with more lines on one side (as large blocks stay), laid out
+    const comparison = {
+      ...paired,
+      blocks: [
+        { kind: 'equal', aStart: 0, aEnd: 1, bStart: 0, bEnd: 1 },
+        { kind: 'replace', aStart: 1, aEnd: 3, bStart: 1, bEnd: 2 },
+        { kind: 'equal', aStart: 3, aEnd: 4, bStart: 2, bEnd: 3 },
+      ] satisfies DiffBlock[],
+    };
     expect(render(await layout(comparison, { context: Infinity }).rows(0, 10))).toEqual([
       '= x | x',
       '~ a | A',
