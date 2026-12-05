@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { licenseFiles, readBundledPackages } from './scripts/third-party-licenses.mjs';
 
 /**
  * Content Security Policy of the production build (principle 1 in CLAUDE.md): the app may load its own scripts,
@@ -43,6 +44,33 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
+/**
+ * The license files the Licenses page links to (THIRD-PARTY-LICENSES.txt, LICENSE.txt, NOTICE.txt): the build
+ * writes them into dist/ (`npm run build`), the dev server answers them from the same code - without this its
+ * fallback would answer with the app's index.html.
+ */
+function devLicenseFiles(): Plugin {
+  return {
+    name: 'deltastic:dev-license-files',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const { base } = server.config;
+        const path = (request.url ?? '').split('?')[0] ?? '';
+        const name = path.startsWith(base) ? path.slice(base.length) : '';
+        const root = process.cwd();
+        const text = /^[A-Z-]+.txt$/.test(name) ? licenseFiles(root, readBundledPackages(root))[name] : undefined;
+        if (text === undefined) {
+          next();
+          return;
+        }
+        response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        response.end(text);
+      });
+    },
+  };
+}
+
 /** Base path the app is served under: `/` locally, `/deltastic/` on GitHub Pages (set by the CI workflow). */
 function basePath(): string {
   const base = process.env.DELTASTIC_BASE ?? '/';
@@ -54,7 +82,7 @@ function basePath(): string {
 
 export default defineConfig({
   base: basePath(),
-  plugins: [react(), contentSecurityPolicy()],
+  plugins: [react(), contentSecurityPolicy(), devLicenseFiles()],
   build: {
     target: 'es2022',
     // the polyfill fetch()es modules, which connect-src 'none' forbids; every supported browser has modulepreload

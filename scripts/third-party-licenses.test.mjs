@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bundledPackages, isAllowed } from './third-party-licenses.mjs';
+import { bundledPackages, isAllowed, licenseFiles, readBundledPackages } from './third-party-licenses.mjs';
 
 describe('isAllowed', () => {
   it('accepts permissive licenses and combinations of them', () => {
@@ -32,5 +32,19 @@ describe('bundledPackages', () => {
       },
     };
     expect(bundledPackages(lock).map((pkg) => `${pkg.name}@${pkg.version}`)).toEqual(['b@1.0.0', 'react@19.0.0']);
+  });
+});
+
+describe('licenseFiles', () => {
+  // what the build writes into dist/ and the dev server answers (vite.config.ts): the files the Licenses page links
+  it('gives the three linked files of this project, every bundled package with its license', () => {
+    const root = process.cwd();
+    const packages = readBundledPackages(root);
+    const files = licenseFiles(root, packages);
+    expect(Object.keys(files).sort()).toEqual(['LICENSE.txt', 'NOTICE.txt', 'THIRD-PARTY-LICENSES.txt']);
+    expect(files['LICENSE.txt']).toContain('Apache License');
+    for (const pkg of packages) {
+      expect(files['THIRD-PARTY-LICENSES.txt']).toContain(`${pkg.name}@${pkg.version} - ${pkg.license}`);
+    }
   });
 });

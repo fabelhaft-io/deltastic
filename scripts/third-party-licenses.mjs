@@ -8,7 +8,7 @@
  *
  * Over-inclusive on purpose: a runtime dependency that tree-shaking removes completely is still listed.
  */
-import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -80,6 +80,32 @@ function declaredLicense(root, pkg) {
   return existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).license : undefined;
 }
 
+/** The bundled packages of the project in `root`, each with its declared license. */
+export function readBundledPackages(root) {
+  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+  return bundledPackages(lock).map((pkg) => ({ ...pkg, license: declaredLicense(root, pkg) }));
+}
+
+/**
+ * The license files the app links to, by served name: THIRD-PARTY-LICENSES.txt (every bundled package with its
+ * license texts), LICENSE.txt and NOTICE.txt. Written into the build, and served by the dev server (vite.config.ts).
+ */
+export function licenseFiles(root, packages) {
+  const sections = packages.map((pkg) => {
+    const texts = licenseTexts(root, pkg.path);
+    const body = texts.length > 0 ? texts.join('\n\n') : '(the package ships no license file)';
+    return `${pkg.name}@${pkg.version} - ${pkg.license}\n${'-'.repeat(78)}\n${body}`;
+  });
+  const header =
+    'deltastic bundles the following open-source packages.\n' +
+    'deltastic itself is licensed under the Apache License 2.0, see LICENSE.txt and NOTICE.txt.\n';
+  return {
+    'THIRD-PARTY-LICENSES.txt': `${header}\n\n${sections.join('\n\n\n')}\n`,
+    'LICENSE.txt': readFileSync(join(root, 'LICENSE'), 'utf8'),
+    'NOTICE.txt': readFileSync(join(root, 'NOTICE'), 'utf8'),
+  };
+}
+
 function main(argv) {
   const root = process.cwd();
   const outIndex = argv.indexOf('--out');
@@ -89,8 +115,7 @@ function main(argv) {
     process.exit(2);
   }
 
-  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
-  const packages = bundledPackages(lock).map((pkg) => ({ ...pkg, license: declaredLicense(root, pkg) }));
+  const packages = readBundledPackages(root);
 
   const violations = packages.filter((pkg) => !isAllowed(pkg.license));
   if (violations.length > 0) {
@@ -103,17 +128,9 @@ function main(argv) {
   console.log(`third-party licenses: ${packages.length} bundled package(s), all allowed`);
 
   if (outDir) {
-    const sections = packages.map((pkg) => {
-      const texts = licenseTexts(root, pkg.path);
-      const body = texts.length > 0 ? texts.join('\n\n') : '(the package ships no license file)';
-      return `${pkg.name}@${pkg.version} - ${pkg.license}\n${'-'.repeat(78)}\n${body}`;
-    });
-    const header =
-      'deltastic bundles the following open-source packages.\n' +
-      'deltastic itself is licensed under the Apache License 2.0, see LICENSE.txt and NOTICE.txt.\n';
-    writeFileSync(join(outDir, 'THIRD-PARTY-LICENSES.txt'), `${header}\n\n${sections.join('\n\n\n')}\n`);
-    copyFileSync(join(root, 'LICENSE'), join(outDir, 'LICENSE.txt'));
-    copyFileSync(join(root, 'NOTICE'), join(outDir, 'NOTICE.txt'));
+    for (const [name, text] of Object.entries(licenseFiles(root, packages))) {
+      writeFileSync(join(outDir, name), text);
+    }
     console.log(`wrote ${join(outDir, 'THIRD-PARTY-LICENSES.txt')}, LICENSE.txt, NOTICE.txt`);
   }
 }
