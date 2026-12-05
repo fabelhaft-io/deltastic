@@ -826,7 +826,8 @@ type WorkerMessage =                                  // worker -> UI; every req
   privacy policy states what the code does - files only in the browser, the colour scheme and
   the compare mode in `localStorage`, server logs only at the host (GitHub Pages): a new kind of storage, request or
   third-party content, or another host, needs it updated. Both name the operator and the host, so they are only
-  in the **official build** (`DELTASTIC_OFFICIAL=true`, set in `ci.yml`; `src/ui/official.ts`): the build replaces
+  in the **official build** (`DELTASTIC_OFFICIAL=true`, set in `ci.yml` only when the repository is
+  `fabelhaft-io/deltastic`, so a fork running the same workflow doesn't publish them; `src/ui/official.ts`): the build replaces
   the constant with a literal, so in every other build - the Docker image, `npm run build`, forks - the routes,
   the footer links and the pages themselves (the operator's address included) are not in the bundle at all, not
   just hidden (e2e: `start.spec.ts` reads the scripts). Whoever runs deltastic publicly adds their own. A support /
