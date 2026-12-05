@@ -8,6 +8,7 @@ import {
   type TokenKind,
 } from '../../reformat/json.ts';
 import type { SinkResult } from '../text/lines.ts';
+import { StringPool } from '../pool.ts';
 import { readText, type TextEncoding } from '../text/read.ts';
 
 /**
@@ -30,13 +31,8 @@ class TreeBuilder {
   nodes = 0;
   private readonly stack: Array<JsonObject | JsonArray> = [];
   private key = '';
-  /**
-   * Every distinct key once, as a flat copy. Records repeat the same keys thousands of times, and a key read from
-   * the input is a slice of the chunk it came from: V8 keeps slices of 13+ characters as views into their parent,
-   * so each key would keep a whole chunk of the file alive (a 264 MB file of records: -16 % heap, -37 % process
-   * memory).
-   */
-  private readonly keys = new Map<string, string>();
+  /** keys and short values once, and no views into the input (see `StringPool`) */
+  private readonly pool = new StringPool();
 
   token(role: Role, kind: TokenKind, text: string): void {
     switch (role) {
@@ -50,23 +46,16 @@ class TreeBuilder {
         this.stack.pop();
         return;
       case 'key':
-        this.key = this.intern(kind === 'string' ? decodeString(text) : text);
+        this.key = this.pool.key(kind === 'string' ? decodeString(text) : text);
         return;
       case 'value':
-        this.attach(new JsonScalar(scalarKind(kind, text), canonicalScalar(kind, text)));
+        // strings are re-encoded by canonicalScalar (fresh); numbers can be built from slices of the input
+        this.attach(
+          new JsonScalar(scalarKind(kind, text), this.pool.value(canonicalScalar(kind, text), kind === 'string')),
+        );
         return;
       default:
     }
-  }
-
-  private intern(key: string): string {
-    let interned = this.keys.get(key);
-    if (interned === undefined) {
-      // a copy, not the slice: JSON round trip is the one portable way to force a flat string
-      interned = JSON.parse(JSON.stringify(key)) as string;
-      this.keys.set(interned, interned);
-    }
-    return interned;
   }
 
   finish(): void {}

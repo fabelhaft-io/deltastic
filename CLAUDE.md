@@ -556,9 +556,12 @@ Rules:
   (every record changed) only ~50 MiB. Node: parse ~6 s per side, diff ~9-11 s, ~2.2 GiB kept. Chromium: result
   after ~20-26 s, renderer peak ~2.3-2.9 GB (heap limit ~3.5 GiB), match by key ~27 s, Structure 2 s, JSON Patch
   ~6 s. So the 60 MiB limit is far too low for files like this, and a byte limit is the wrong measure: dense
-  minified JSON of small values has several times more values per byte. Keys are interned in `TreeBuilder` (see
-  there: -16 % heap, -37 % process memory; on the tiny records of `bench:tree` -7 % heap, parse +0.15 s per 10 MiB); interning short values (-13 % heap, +20-35 % parse time) and deriving
-  `JsonScalar.type` / `kind` from getters (-7 to -15 % heap, diff ~40-70 % slower) were measured and rejected.
+  minified JSON of small values has several times more values per byte. Both parsers share keys and short values
+  and copy long numbers (`core/formats/pool.ts`, `StringPool`): a string read from the input is a view into its
+  chunk in V8 (13+ characters), so every key or long number kept a chunk of the file alive. On this file heap after
+  parsing -28 % (1,152 -> 830 MiB per side), process memory -44 %, parsing ~1.5 s slower per side (the user
+  prefers memory over a few seconds); `bench:tree` -12 % heap for JSON and XML. Deriving `JsonScalar.type` /
+  `kind` from getters (-7 to -15 % heap, but the diff ~40-70 % slower) was measured and rejected.
 - **Table, measured** (M5; Node 24, `npm run bench:table`, six columns, every price +5 %, 1 % removed / added):
   50 MiB of CSV per side read + diff ~4.6 s by position, ~2.9 s by key (B re-sorted), ~670 MiB kept (~13 bytes per
   byte); 10 MiB ~0.5 s, ~135 MiB. Hence `LIMITS.table.hardBytes` = 100 MiB per file.
@@ -576,8 +579,12 @@ Rules:
   common ~250 MiB), a page of rows ~1-2 ms, a search ~3 s (it reads both files again). Kept after the diff: ~9
   bytes per line plus the diff blocks (with 20 % changed the blocks dominate, ~330 MiB). Chromium: two 234 MB
   files ~7.5 s to the first rows, jumping to a change ~40 ms, a search ~4 s. Hence `LIMITS.text`: a warning above
-  25 MiB, index mode above **50 MiB**, byte comparison above **500 MiB** per file (~15 s, ~0.5 bytes per byte at
-  the peak).
+  25 MiB, index mode above **50 MiB**, byte comparison above **1.25 GiB** per file.
+- **Text in index mode, 1 GiB** (Chromium, limit raised from 500 MiB): two 1 GiB JSON files with ~2 KB lines (740k
+  lines, ~1,500 changes) ~21 s to the result, renderer peak ~400 MiB, a search across both ~11 s. Worst case,
+  two 1 GiB files of 20.5 M short lines (~50 bytes) with 20 % changed (3.3 M changes): ~36 s, rows 1.4 s later,
+  search ~13 s, renderer peak ~3 GB (Node: ~30 s, ~750 MiB RSS - the typed arrays are outside the JS heap). Hence
+  1.25 GiB per file (room above 1 GiB; offsets are `Uint32`, so never above 4 GiB).
 
 ### Index mode
 

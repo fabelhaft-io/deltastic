@@ -9,6 +9,7 @@ describe('format', () => {
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(50 * 1024 * 1024)).toBe('50 MB');
     expect(formatBytes(3 * 1024 ** 3)).toBe('3 GB');
+    expect(formatBytes(1.25 * 1024 ** 3)).toBe('1.25 GB');
   });
 
   it('formats numbers with separators', () => {

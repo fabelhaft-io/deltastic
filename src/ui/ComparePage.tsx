@@ -250,8 +250,8 @@ function Welcome({ onExample }: { onExample: (example: Example) => void }) {
       <h2 id="welcome-heading">Paste two texts or drop two files - nothing is uploaded</h2>
       <ul className="features">
         <li>
-          <strong>Text</strong> line by line and word by word, with search and folded unchanged lines - files up to 500
-          MB.
+          <strong>Text</strong> line by line and word by word, with search and folded unchanged lines - files up to{' '}
+          {formatBytes(LIMITS.text.hardBytes)}.
         </li>
         <li>
           <strong>JSON, JSON5 and XML</strong> by structure: arrays matched by key, and patterns such as “every price

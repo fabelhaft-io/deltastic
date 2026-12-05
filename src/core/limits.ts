@@ -13,9 +13,10 @@ export const LIMITS = {
    * - index: above it a file is compared in index mode - per line only offset, line ending and hash are kept, the
    *   lines shown are read back from the file (bench: 2 x 200 MiB ~5.5 s, peak ~190 MiB; in memory a file takes
    *   about two bytes per byte)
-   * - hard: index mode takes ~0.5 bytes per byte at its peak and ~3 s per 100 MiB
+   * - hard: two 1 GiB files in Chromium: ~21 s and a ~400 MiB peak (long lines), ~36 s and a ~3 GB peak for
+   *   20 M short lines each with 20 % changed. The index keeps offsets as Uint32: never above 4 GiB.
    */
-  text: { softBytes: 25 * MiB, indexBytes: 50 * MiB, hardBytes: 500 * MiB },
+  text: { softBytes: 25 * MiB, indexBytes: 50 * MiB, hardBytes: 1280 * MiB },
   /**
    * canonical JSON / XML holds the whole document as a tree; pretty-printing streams, but its output lines are held
    * in memory (no index mode for them): larger files are compared as they are

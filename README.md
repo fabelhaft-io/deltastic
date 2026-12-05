@@ -78,7 +78,7 @@ Everything runs on your machine, so the limit is your browser's memory. The limi
 
 | Compared              | Warning above | Up to                                     | Larger files                    |
 | --------------------- | ------------- | ----------------------------------------- | ------------------------------- |
-| as text               | 25 MB         | 500 MB                                    | compared byte by byte           |
+| as text               | 25 MB         | 1.25 GB                                   | compared byte by byte           |
 | JSON / XML as a tree  | 25 MB         | 60 MB                                     | compared as text, with a note   |
 | CSV / TSV as a table  | 25 MB         | 100 MB                                    | compared as text, with a note   |
 | Excel                 | 10 MB         | 50 MB, and 500 MB unpacked for both files | compared byte by byte           |

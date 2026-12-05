@@ -7,6 +7,7 @@ import {
   type StartTag,
   type XmlHandler,
 } from '../../reformat/xml.ts';
+import { StringPool } from '../pool.ts';
 import type { SinkResult } from '../text/lines.ts';
 import { readText, type TextEncoding } from '../text/read.ts';
 
@@ -162,10 +163,11 @@ function textOf(element: XmlElement): string {
     .join(' ');
 }
 
-const string = (text: string) => new JsonScalar('string', JSON.stringify(text));
-
 /** Converts a parsed document (iteratively); `repeated` from both documents. Returns the root and the node count. */
 function convert(document: XmlElement, repeated: Set<string>): { root: JsonNode; nodes: number } {
+  // names and short values once, and no views into the input (see `StringPool`)
+  const pool = new StringPool();
+  const string = (text: string) => new JsonScalar('string', pool.value(JSON.stringify(text), true));
   let nodes = 0;
   const root = new JsonObject();
   // per element: its node is created, then its children are attached when they are converted
@@ -195,7 +197,7 @@ function convert(document: XmlElement, repeated: Set<string>): { root: JsonNode;
         }
         const object = new JsonObject();
         for (const [attribute, value] of child.attributes) {
-          object.keys.push(`@${attribute}`);
+          object.keys.push(pool.key(`@${attribute}`));
           object.values.push(string(value));
           nodes++;
         }
@@ -207,7 +209,7 @@ function convert(document: XmlElement, repeated: Set<string>): { root: JsonNode;
         stack.push({ element: child, path: childPath, into: object });
         return object;
       });
-      into.keys.push(name);
+      into.keys.push(pool.key(name));
       if (repeated.has(childPath) || nodesOfGroup.length > 1) {
         const array = new JsonArray();
         // not push(...): a spread of 100,000s of siblings overflows the stack

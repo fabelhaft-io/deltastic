@@ -1,5 +1,7 @@
 const number = new Intl.NumberFormat('en');
 const decimal = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
+// gigabytes with two digits: limits like 1.25 GB must not read as 1.3 GB
+const decimalGb = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 
 export function formatNumber(value: number): string {
   return number.format(value);
@@ -16,5 +18,5 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit++;
   }
-  return `${decimal.format(value)} ${units[unit]}`;
+  return `${(units[unit] === 'GB' ? decimalGb : decimal).format(value)} ${units[unit]}`;
 }
