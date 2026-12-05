@@ -135,6 +135,25 @@ function mutate(value: Json, next: () => number): Json {
   return value;
 }
 
+/** Arrays sorted by their elements' text (keys sorted first), recursively: equal up to order. */
+function unordered(value: Json): Json {
+  if (Array.isArray(value)) {
+    return value
+      .map(unordered)
+      .map((item) => [JSON.stringify(item), item] as const)
+      .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+      .map(([, item]) => item);
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+        .map(([key, member]) => [key, unordered(member)]),
+    );
+  }
+  return value;
+}
+
 describe('JSON Patch export', () => {
   it('turns A into B: changes, removals and additions', async () => {
     const a = '{"name": "x", "items": [1, 2, 3, 4], "nested": {"a": [{"b": 1}, {"b": 2}]}, "gone": true}';
@@ -197,26 +216,59 @@ describe('JSON Patch export', () => {
   });
 
   it('turns random documents into each other up to element order, when order is ignored', async () => {
-    // arrays sorted by their elements' text, recursively: equal up to order
-    const unordered = (value: Json): Json => {
-      if (Array.isArray(value)) {
-        return value
-          .map(unordered)
-          .map((item) => [JSON.stringify(item), item] as const)
-          .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
-          .map(([, item]) => item);
-      }
-      if (value !== null && typeof value === 'object') {
-        return Object.fromEntries(Object.entries(value).map(([key, member]) => [key, unordered(member)]));
-      }
-      return value;
-    };
     for (let seed = 1; seed <= 300; seed++) {
       const next = random(seed);
       const a = randomValue(next, 4);
       const b = mutate(a, next);
       const { result } = await patched(JSON.stringify(a), JSON.stringify(b), { ignoreOrder: true });
       expect(unordered(result), `seed ${seed}`).toEqual(unordered(b));
+    }
+  });
+
+  it('replaces an element of an unordered array that has additions inside, at its A path', async () => {
+    const a = '[{"id":1,"a":1,"r":0},{"id":2}]';
+    const b = '[{"id":2},{"id":1,"a":1,"b":2}]';
+    const { patch, result } = await patched(a, b, { ignoreOrder: true });
+    expect(patch).toEqual([{ op: 'replace', path: '/0', value: { id: 1, a: 1, b: 2 } }]);
+    expect(unordered(result)).toEqual(unordered(JSON.parse(b) as Json));
+    // equal indices are no proof: y is matched as it is, so p is at index 0 once x is removed
+    const c = '[{"id":"x"},{"id":"p","v":1},{"id":"y"}]';
+    const d = '[{"id":"y"},{"id":"p","v":1,"w":2},{"id":"q"}]';
+    expect(unordered((await patched(c, d, { ignoreOrder: true })).result)).toEqual(unordered(JSON.parse(d) as Json));
+  });
+
+  it('turns random arrays of elements with an id into each other, unordered', async () => {
+    const variants: Array<{ label: string; options: Partial<TreeDiffOptions> }> = [
+      { label: 'ignoreOrder', options: { ignoreOrder: true } },
+      { label: 'set', options: { arrays: [{ path: '', mode: 'set' }], ignoreOrder: true } },
+      { label: 'key + ignoreOrder', options: { arrays: [{ path: '', mode: 'key', key: 'id' }], ignoreOrder: true } },
+      { label: 'set, nested by position', options: { arrays: [{ path: '', mode: 'set' }] } },
+    ];
+    for (const { label, options } of variants) {
+      for (let seed = 1; seed <= 200; seed++) {
+        const next = random(seed);
+        const make = (id: number): Json => {
+          const element: Record<string, Json> = { id };
+          for (let i = Math.floor(next() * 3); i > 0; i--) {
+            element[`k${Math.floor(next() * 4)}`] = randomValue(next, 2);
+          }
+          return element;
+        };
+        const a = Array.from({ length: Math.floor(next() * 8) }, (_, i) => make(i));
+        const b = a
+          .filter(() => next() > 0.2)
+          .map((element) =>
+            next() < 0.5 ? { ...(mutate(element, next) as object), id: (element as { id: Json }).id } : element,
+          )
+          .concat(Array.from({ length: Math.floor(next() * 3) }, (_, i) => make(100 + i)))
+          .sort(() => (next() < 0.3 ? -1 : 0));
+        const { result } = await patched(JSON.stringify(a), JSON.stringify(b), options);
+        // the root array is unordered in every variant; nested ones only with ignoreOrder
+        const byId = (list: Json) =>
+          (list as Json[]).toSorted((x, y) => Number((x as { id: number }).id) - Number((y as { id: number }).id));
+        const comparable = options.ignoreOrder ? unordered : byId;
+        expect(comparable(result), `${label}, seed ${seed}`).toEqual(comparable(b));
+      }
     }
   });
 

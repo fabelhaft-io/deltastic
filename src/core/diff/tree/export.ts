@@ -1,13 +1,15 @@
 import {
   childOf,
+  childPath,
   displayPath,
   escapeSegment,
   nodeAt,
   parsePointer,
   type JsonNode,
+  type PathRef,
   type PathStyle,
 } from '../../model/tree.ts';
-import type { TreeDiffOptions } from '../../normalize/tree.ts';
+import { TreeNormalizer, type TreeDiffOptions } from '../../normalize/tree.ts';
 import type { TreeChange, TreeDiff, TreeStats } from './diff.ts';
 
 /**
@@ -197,11 +199,13 @@ const parentOf = (pointer: string) => pointer.slice(0, pointer.lastIndexOf('/'))
  * 3. `add` of what only B has, first first: then everything before a B index is already in place, so B's indices
  *    are right. The path takes array indices from B, object keys from A (they differ with `ignoreKeyCase`).
  *
- * An array with moved elements is replaced as a whole (moves would make the indices of 2 and 3 wrong).
- * Differences the options hide (ignored paths, key case, empty = missing) are not in the patch; elements of a
- * `set` array end up in A's order, with B's new elements at B's indices.
+ * An array with moved elements is replaced as a whole (moves would make the indices of 2 and 3 wrong). An unordered
+ * array (`set`, `ignoreOrder`) keeps A's order, with B's new elements at B's indices: an addition inside one of its
+ * elements can't be addressed by B's index (its element sits elsewhere in the patched array), so that element is
+ * replaced as a whole, at its A path. Differences the options hide (ignored paths, key case, empty = missing) are
+ * not in the patch.
  */
-function exportPatch({ diff, rootA, rootB }: TreeExportInput): Blob {
+function exportPatch({ diff, rootA, rootB, options }: TreeExportInput): Blob {
   const out = new Writer();
   let count = 0;
   const op = (kind: string, path: string, value?: JsonNode) => {
@@ -227,9 +231,16 @@ function exportPatch({ diff, rootA, rootB }: TreeExportInput): Blob {
 
   // arrays with moves: B pointer -> A pointer; nested ones are covered by the outer one
   const replaced = new Map<string, string>();
+  // elements of unordered arrays with additions inside: B pointer -> A pointer
+  const normalizer = new TreeNormalizer(options);
   for (const change of diff.changes) {
     if (change.kind === 'moved' && change.pathA !== undefined) {
       replaced.set(parentOf(change.path), parentOf(change.pathA));
+    } else if (change.kind === 'added' && change.pathA !== undefined) {
+      const element = unorderedElement(rootB, change.path, change.pathA, normalizer);
+      if (element) {
+        replaced.set(element.b, element.a);
+      }
     }
   }
   const covered = (pointer: string, self: boolean): boolean => {
@@ -257,7 +268,8 @@ function exportPatch({ diff, rootA, rootB }: TreeExportInput): Blob {
     }
   }
   for (const change of diff.changes) {
-    if (covered(change.path, true)) {
+    // a removal's path ends in its A index, which may be the B index of a replaced element: only its parent counts
+    if (covered(change.kind === 'removed' ? parentOf(change.path) : change.path, true)) {
       continue;
     }
     switch (change.kind) {
@@ -285,6 +297,45 @@ function exportPatch({ diff, rootA, rootB }: TreeExportInput): Blob {
     op('add', documentPath(rootB, segments, change.pathA), change.b ?? undefined);
   }
   return finish();
+}
+
+/**
+ * The innermost element of an unordered array (`set` rule, or `ignoreOrder` without a `position` rule) that holds an
+ * addition below it - its B and A pointers - or null if no unordered array is above the addition's parent.
+ */
+function unorderedElement(
+  rootB: JsonNode,
+  pointerB: string,
+  pointerA: string,
+  normalizer: TreeNormalizer,
+): { b: string; a: string } | null {
+  const segmentsB = parsePointer(pointerB);
+  // the addition's A pointer has its parent's A path (only its last segment is B's)
+  const segmentsA = parsePointer(pointerA);
+  let container: JsonNode | undefined = rootB;
+  let path: PathRef | null = null;
+  let found = -1;
+  // up to the addition's parent: a segment below it is an element that holds the addition
+  for (let i = 0; i < segmentsB.length - 1 && container; i++) {
+    if (container.type === 'array') {
+      const mode = normalizer.arrayRule(path)?.mode;
+      if (mode === 'set' || (normalizer.options.ignoreOrder && mode !== 'position')) {
+        found = i;
+      }
+    }
+    const segment = segmentsB[i] as string;
+    container = childOf(container, segment);
+    path = childPath(path, segment);
+  }
+  if (found < 0) {
+    return null;
+  }
+  const pointer = (segments: string[]) =>
+    segments
+      .slice(0, found + 1)
+      .map((segment) => `/${escapeSegment(segment)}`)
+      .join('');
+  return { b: pointer(segmentsB), a: pointer(segmentsA) };
 }
 
 /** The path of an addition in the document being patched: indices from B, object keys from A. */

@@ -105,8 +105,9 @@ export class TreeNormalizer {
   }
 
   /**
-   * The members of an object that take part in the comparison, by member key (the last of duplicate keys wins):
-   * ignored and absent ones are left out.
+   * The members of an object that take part in the comparison, by member key (the last of duplicate keys wins,
+   * also if it is absent: `{"a": 1, "a": null}` has no `a` with `emptyIsMissing`): ignored and absent ones are left
+   * out.
    */
   members(node: JsonObject, path: PathRef | null): Map<string, number> {
     const members = new Map<string, number>();
@@ -116,11 +117,31 @@ export class TreeNormalizer {
         continue;
       }
       if (this.isAbsent(node.values[i] as JsonNode)) {
+        members.delete(this.memberKey(key));
         continue;
       }
       members.set(this.memberKey(key), i);
     }
     return members;
+  }
+
+  /**
+   * The value of the key member of an array element (`key` rules), as written: neither ignored paths nor
+   * `emptyIsMissing` apply - the rule names the member explicitly, so it identifies the element even where its value
+   * isn't compared. Only scalars identify; the last of duplicate keys wins. Undefined if there is none.
+   */
+  keyOf(node: JsonNode, key: string): string | undefined {
+    if (node.type !== 'object') {
+      return undefined;
+    }
+    const wanted = this.memberKey(key);
+    for (let i = node.keys.length - 1; i >= 0; i--) {
+      if (this.memberKey(node.keys[i] as string) === wanted) {
+        const value = node.values[i] as JsonNode;
+        return value.type === 'scalar' ? value.value : undefined;
+      }
+    }
+    return undefined;
   }
 
   /** Computes the hashes of all nodes below `root` (iteratively); returns the number of nodes. */

@@ -115,6 +115,36 @@ describe('tree diff: arrays', () => {
     ]);
   });
 
+  it('reports elements matched by key in B order, additions included', async () => {
+    const a = '[{"id": 1, "v": 1}, {"id": 2, "v": 1}, {"id": 3}]';
+    const b = '[{"id": 9}, {"id": 1, "v": 2}, {"id": 8}, {"id": 2, "v": 1}]';
+    expect(summary((await diff(a, b, { arrays: [{ path: '', mode: 'key', key: 'id' }] })).changes)).toEqual([
+      '+ /0: {"id": 9}',
+      '~ /1/v: 1 -> 2',
+      '+ /2: {"id": 8}',
+      '- /2: {"id": 3}',
+    ]);
+  });
+
+  it('matches by the key as written: ignored paths and empty = missing hide only its comparison', async () => {
+    const arrays = [{ path: '/items', mode: 'key' as const, key: 'id' }];
+    const a = '{"id": 5, "items": [{"id": 1, "v": 1}, {"id": 2, "v": 2}]}';
+    const b = '{"id": 6, "items": [{"id": 2, "v": 2}, {"id": 1, "v": 1}]}';
+    // "/id" is the top-level id, not the one in every element
+    expect(summary((await diff(a, b, { arrays, ignorePaths: ['/id'] })).changes)).toEqual(['↕ /items/0 <- /items/1']);
+    // a key that is ignored itself still identifies its element
+    const c = '{"items": [{"id": 1, "v": 1}, {"id": 2, "v": 2}]}';
+    const d = '{"items": [{"id": 2, "v": 2}, {"id": 1, "v": 3}]}';
+    expect(summary((await diff(c, d, { arrays, ignorePaths: ['/items/*/id'] })).changes)).toEqual([
+      '↕ /items/0 <- /items/1',
+      '~ /items/1/v: 1 -> 3',
+    ]);
+    // an empty key value is a value
+    const e = '{"items": [{"id": "", "v": 1}, {"id": "a", "v": 2}]}';
+    const f = '{"items": [{"id": "", "v": 3}, {"id": "a", "v": 2}]}';
+    expect(summary((await diff(e, f, { arrays, emptyIsMissing: true })).changes)).toEqual(['~ /items/0/v: 1 -> 3']);
+  });
+
   it('applies rules with wildcards to nested arrays', async () => {
     const arrays = [{ path: '/orders/*/lines', mode: 'key' as const, key: 'sku' }];
     const a = '{"orders": [{"lines": [{"sku": "A", "q": 1}, {"sku": "B", "q": 2}]}]}';
@@ -185,6 +215,11 @@ describe('tree diff: normalization', () => {
     const emptyA = '{"a": 1, "b": null, "c": "", "d": [], "e": {}}';
     expect((await diff(emptyA, '{"a": 1}', { emptyIsMissing: true })).changes).toEqual([]);
     expect(summary((await diff('{"a": null}', '{"a": 2}', { emptyIsMissing: true })).changes)).toEqual(['+ /a: 2']);
+  });
+
+  it('takes the last of duplicate keys, also if it is empty', async () => {
+    expect((await diff('{"a": 1, "a": null}', '{}', { emptyIsMissing: true })).changes).toEqual([]);
+    expect(summary((await diff('{"a": null, "a": 1}', '{}', { emptyIsMissing: true })).changes)).toEqual(['- /a: 1']);
   });
 });
 

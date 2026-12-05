@@ -375,7 +375,8 @@ function diffSet(a: JsonArray, b: JsonArray, pathA: PathRef | null, pathB: PathR
 /**
  * Elements matched by the value of a key member: matched pairs are compared in depth; elements whose relative
  * order changed (not on the longest increasing run of A positions) are reported as moved. Elements without the
- * key, or with a key seen before, are only added / removed. Linear apart from the O(n log n) run.
+ * key, or with a key seen before, are only added / removed. The key is read as written (`TreeNormalizer.keyOf`).
+ * Changes in B's order (pairs, moves and additions), then the removals. Linear apart from the O(n log n) run.
  */
 function diffByKey(
   a: JsonArray,
@@ -385,46 +386,40 @@ function diffByKey(
   rule: ArrayRule,
   normalizer: TreeNormalizer,
 ): Task[] {
-  const keyOf = (node: JsonNode): string | undefined => {
-    if (node.type !== 'object') {
-      return undefined;
-    }
-    const index = normalizer.members(node, null).get(normalizer.memberKey(rule.key as string));
-    const value = index === undefined ? undefined : node.values[index];
-    return value?.type === 'scalar' ? value.value : undefined;
-  };
+  const key = rule.key as string;
   const indexA = new Map<string, number>();
   a.items.forEach((node, index) => {
-    const key = keyOf(node);
-    if (key !== undefined && !indexA.has(key)) {
-      indexA.set(key, index);
+    const value = normalizer.keyOf(node, key);
+    if (value !== undefined && !indexA.has(value)) {
+      indexA.set(value, index);
     }
   });
 
-  // matches in B order; the A positions of those that kept their relative order
-  const matchesB: number[] = [];
+  // per B element its match in A (-1: none); the A positions of the matches in B order, for the longest run
+  const matchOfB = new Int32Array(b.items.length).fill(-1);
   const matchesA: number[] = [];
   const matchedA = new Uint8Array(a.items.length);
-  const tasks: Task[] = [];
   b.items.forEach((node, index) => {
-    const key = keyOf(node);
-    const match = key === undefined ? undefined : indexA.get(key);
-    if (match === undefined || matchedA[match]) {
-      tasks.push(added(item(pathB, index), item(pathA, index), node));
-      return;
+    const value = normalizer.keyOf(node, key);
+    const match = value === undefined ? undefined : indexA.get(value);
+    if (match !== undefined && !matchedA[match]) {
+      matchedA[match] = 1;
+      matchOfB[index] = match;
+      matchesA.push(match);
     }
-    matchedA[match] = 1;
-    matchesB.push(index);
-    matchesA.push(match);
   });
   const stays = longestIncreasing(matchesA);
-  const ordered: Task[] = [];
-  matchesB.forEach((indexB, i) => {
-    const matchA = matchesA[i] as number;
+  const tasks: Task[] = [];
+  let matchIndex = 0;
+  b.items.forEach((nodeB, indexB) => {
+    const matchA = matchOfB[indexB] as number;
+    if (matchA < 0) {
+      tasks.push(added(item(pathB, indexB), item(pathA, indexB), nodeB));
+      return;
+    }
     const nodeA = a.items[matchA] as JsonNode;
-    const nodeB = b.items[indexB] as JsonNode;
-    if (!stays[i] && !normalizer.options.ignoreOrder) {
-      ordered.push({
+    if (!stays[matchIndex++] && !normalizer.options.ignoreOrder) {
+      tasks.push({
         pair: false,
         change: {
           kind: 'moved',
@@ -435,14 +430,14 @@ function diffByKey(
         },
       });
     }
-    ordered.push({ pair: true, a: nodeA, b: nodeB, pathA: item(pathA, matchA), pathB: item(pathB, indexB) });
+    tasks.push({ pair: true, a: nodeA, b: nodeB, pathA: item(pathA, matchA), pathB: item(pathB, indexB) });
   });
   a.items.forEach((node, index) => {
     if (!matchedA[index]) {
       tasks.push(removed(item(pathA, index), item(pathB, index), node));
     }
   });
-  return [...ordered, ...tasks];
+  return tasks;
 }
 
 /** Marks the elements of one longest strictly increasing subsequence (patience sorting, O(n log n)). */

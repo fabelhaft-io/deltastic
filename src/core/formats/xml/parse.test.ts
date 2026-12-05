@@ -7,7 +7,7 @@ import { serializeToString } from '../../diff/tree/export.ts';
 import { immediateContext } from '../../model/task.ts';
 import { DEFAULT_TREE_DIFF_OPTIONS, type TreeDiffOptions } from '../../normalize/tree.ts';
 import { ReformatError } from '../../reformat/output.ts';
-import { parseXmlPair, type XmlNamespaces } from './parse.ts';
+import { parseXmlElements, parseXmlPair, type XmlNamespaces } from './parse.ts';
 
 /** Both documents as compact JSON, after the convention. */
 function converted(a: string, b = a, namespaces: XmlNamespaces = 'keep'): [string, string] {
@@ -80,6 +80,42 @@ describe('XML tree convention', () => {
       new ReformatError('end tag </a> does not match <b> from line 1', 1, 7),
     );
     expect(() => parseXmlPair('<a/>text', '<a/>')).toThrow(/text outside the root element/);
+  });
+
+  it('normalizes line breaks in text, CDATA and attribute values (XML 1.0, 2.11)', () => {
+    const lf = '<r><a>l1\nl2</a><b c="x\ny"/><p xml:space="preserve">a\nb</p><d><![CDATA[c\nd]]></d><e>a&#13;b</e></r>';
+    const [crlf, cr] = converted(lf.replaceAll('\n', '\r\n'), lf.replaceAll('\n', '\r'));
+    const [expected] = converted(lf);
+    expect(crlf).toBe(expected);
+    expect(cr).toBe(expected);
+    // a line break in an attribute is one space; a \r written as a reference stays
+    expect(JSON.parse(expected)).toMatchObject({ r: { b: { '@c': 'x y' }, e: 'a\rb' } });
+  });
+
+  it('keeps colliding attribute names when stripping namespaces, independent of their order', () => {
+    const [a, b] = converted(
+      '<r xmlns:a="urn:a" xmlns:b="urn:b" a:id="1" b:id="2" c:x="3" id="4"/>',
+      '<r xmlns:b="urn:b" xmlns:a="urn:a" id="4" b:id="2" a:id="1" c:x="3"/>',
+      'strip',
+    );
+    expect(JSON.parse(a)).toEqual({ r: { '@a:id': '1', '@b:id': '2', '@x': '3', '@id': '4' } });
+    expect(JSON.parse(b)).toEqual(JSON.parse(a));
+  });
+
+  it('matches end tags as written, also when namespaces are stripped', () => {
+    const xml = '<a:x xmlns:a="u" xmlns:b="v"></b:x>';
+    expect(() => parseXmlPair(xml, '<x/>')).toThrow(/end tag <\/b:x> does not match <a:x>/);
+    expect(() => parseXmlPair(xml, '<x/>', 'strip')).toThrow(/end tag <\/b:x> does not match <a:x>/);
+    expect(() => parseXmlPair('<a:x xmlns:a="u"><a:y>t</a:y></a:x>', '<x/>', 'strip')).not.toThrow();
+  });
+
+  it('keeps no whitespace between child elements, with the same text for mixed content', () => {
+    const mixed = '<p>  Hello  <em>you</em>\n   <b/>  there  </p>';
+    const [r] = parseXmlElements(`<r>\n  <a>x</a>\n  ${mixed}\n  <s xml:space="preserve"> <i/> </s>\n</r>`).children;
+    expect(r?.texts).toEqual([]);
+    expect(r?.children[1]?.texts).toEqual(['Hello', 'there']);
+    expect(r?.children[2]?.texts).toEqual([' ', ' ']);
+    expect(JSON.parse(converted(mixed)[0])).toEqual({ p: { '#text': 'Hello there', em: 'you', b: '' } });
   });
 });
 

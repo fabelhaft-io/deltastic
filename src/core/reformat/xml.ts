@@ -555,15 +555,22 @@ const ATTRIBUTE_ESCAPES: Record<string, string> = {
   '\r': '&#xD;',
 };
 
-/** Canonical text: references decoded, then only `&`, `<`, `>` and CR escaped. `references`: false for CDATA. */
+/**
+ * Canonical text: line breaks normalized to `\n` (XML 1.0, 2.11: CRLF and LF files give the same lines), references
+ * decoded, then only `&`, `<`, `>` and CR (from a reference) escaped. `references`: false for CDATA.
+ */
 function escapeText(text: string, references: boolean): string {
   const escape = (char: string) => TEXT_ESCAPES[char] ?? char;
-  return references ? decode(text, escape) : escapeAll(text, escape);
+  const normalized = text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
+  return references ? decode(normalized, escape) : escapeAll(normalized, escape);
 }
 
-/** Canonical attribute value: literal whitespace normalized to spaces (as an XML parser does), then escaped. */
+/**
+ * Canonical attribute value: a line break (`\r\n` is one) and other literal whitespace normalized to a space (as an
+ * XML parser does), then escaped.
+ */
 function escapeAttribute(value: string): string {
-  return decode(value.replace(/[\t\n\r]/g, ' '), (char) => ATTRIBUTE_ESCAPES[char] ?? char);
+  return decode(value.replace(/\r\n|[\t\n\r]/g, ' '), (char) => ATTRIBUTE_ESCAPES[char] ?? char);
 }
 
 export function createXmlFormatter(options: XmlOptions): TextSink {

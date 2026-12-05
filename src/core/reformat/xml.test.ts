@@ -114,4 +114,12 @@ describe('canonical XML', () => {
     const b = `<r x="2" y="1">\n  <a/>\n  <b>A</b>\n</r>`;
     expect(format(a, { mode: 'canonical' })).toEqual(format(b, { mode: 'canonical' }));
   });
+
+  it('normalizes line breaks in text and attribute values (CRLF files give the lines of LF files)', () => {
+    const lf = '<r a="x\ny"><t>l1\nl2</t><c><![CDATA[c\nd]]></c></r>';
+    const canonical = format(lf, { mode: 'canonical' });
+    expect(format(lf.replaceAll('\n', '\r\n'), { mode: 'canonical' })).toEqual(canonical);
+    expect(format(lf.replaceAll('\n', '\r'), { mode: 'canonical' })).toEqual(canonical);
+    expect(canonical[0]).toBe('<r a="x y">');
+  });
 });
