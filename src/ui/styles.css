@@ -7,43 +7,45 @@
   --muted: #57606a;
   --border: #d0d7de;
   --surface: #f6f8fa;
-  /* two colours only (besides greys): #ff0059 (brand, accent, side A) and blue (side B). --accent for outlines,
-     focus and charts (--accent-fg on it), --accent-text is the same hue dark enough for text */
-  --accent: #d6004a;
-  --accent-fg: #ffffff;
-  --accent-text: #c00043;
-  /* links: #ff0059's hue, as light as 4.5:1 allows on --bg and --surface */
-  --link: #d6004a;
-  /* buttons are grey; #ff0059 (with black text, 5.4:1) only on hover */
+  /* two colours only (besides greys): red #ef5b5b (brand, accent, side A) and blue #508991 (side B). Exact
+     where no text sits on them (--accent: outlines, focus, charts, 3.3:1 on white); where white text sits on the
+     red, the closest shade with 4.5:1 (--accent-fill, #ef5b5b 16 % darker); as text, shades with 4.5:1 */
+  --accent: #ef5b5b;
+  --accent-fill: #c94c4c;
+  --accent-fill-fg: #ffffff;
+  --accent-text: #b24444;
+  /* links: the red, as light as 4.5:1 allows on --bg and --surface */
+  --link: #c24a4a;
+  /* buttons are grey; the red (--accent-fill, white text) only on hover */
   --button-bg: #e6e6e6;
   --button-border: #cfcfcf;
   --button-pressed: #c4c4c4;
-  --hover: #ff0059;
-  --hover-fg: #000000;
-  /* colour-blind safe change colours: blue / red-pink (they differ for every common colour blindness), never
-     green / red, and never by colour alone */
-  --same: #1f5fa8;
-  --changed: #c00043;
-  --error: #c00043;
-  /* diff sides: A (original) red-pink, B (changed) blue */
-  --changed-a: #c00043;
-  --changed-b: #1f5fa8;
-  /* line / cell backgrounds (the change colours as text keep 4.5:1 on them); words and values: stronger. The A
-     shades are #ff0059 mixed into the page background, so they all share its hue */
-  --bg-a: #ffe0ea;
-  --bg-b: #d8e8fa;
-  --word-a: #ffb3c9;
-  --word-b: #a9cbf2;
-  /* the wordmark (large bold text: 3:1 is enough, #ff0059 has 3.9:1 on white) */
-  --brand: #ff0059;
+  --hover: #c94c4c;
+  --hover-fg: #ffffff;
+  /* change colours: blue / red, never green / red, and never by colour alone */
+  --same: #417076;
+  --changed: #b24444;
+  --error: #b24444;
+  /* diff sides as text: A (original) red, B (changed) blue - 4.5:1 on --bg, --surface, --bg-a and --bg-b */
+  --changed-a: #b24444;
+  --changed-b: #417076;
+  /* line / cell backgrounds; words and values: stronger. The exact colours mixed into the page background, so
+     every shade keeps their hue (light: red 12 % / 30 %, the paler blue 18 % / 40 %; dark: 25 % / 50 %) */
+  --bg-a: #fdebeb;
+  --bg-b: #e0eaeb;
+  --word-a: #facece;
+  --word-b: #b9d0d3;
+  /* the wordmark's gradient, in the exact colours (large bold text: 3:1 is enough - 3.3:1 and 3.9:1 on white) */
+  --brand: #ef5b5b;
+  --brand-b: #508991;
   --ruler-window: rgba(87, 96, 106, 0.22);
   /* search hits: grey, so they never look like a change */
   --hit: #d9d9d9;
   --hit-current: #b0b0b0;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
-  /* the main button (Compare) is --accent with --accent-fg; on hover a darker shade, with white text */
-  --accent-hover: #b8003f;
+  /* the main button (Compare) is --accent-fill with white text; on hover a darker shade */
+  --accent-hover: #a74040;
   --accent-hover-fg: #ffffff;
   --shadow: 0 1px 2px rgba(31, 35, 40, 0.06), 0 1px 3px rgba(31, 35, 40, 0.08);
 
@@ -79,27 +81,30 @@
   --muted: #b4bcc4;
   --border: #474747;
   --surface: #2e2e2e;
-  --accent: #ff0059;
-  --accent-fg: #000000;
-  --accent-text: #ff85ad;
-  --link: #ff5c92;
+  --accent: #ef5b5b;
+  --accent-fill: #c94c4c;
+  --accent-fill-fg: #ffffff;
+  --accent-text: #f38787;
+  --link: #f06a6a;
   --button-bg: #3d3d3d;
   --button-border: #4d4d4d;
   --button-pressed: #5c5c5c;
-  --same: #8cbcf5;
-  --changed: #ff85ad;
-  --error: #ff85ad;
-  --changed-a: #ff85ad;
-  --changed-b: #8cbcf5;
-  /* #ff0059 at 25 % and 50 % over --bg */
-  --bg-a: #5b1b31;
-  --bg-b: #1d3f64;
-  --word-a: #92123e;
-  --word-b: #2a62a8;
+  --hover: #c94c4c;
+  --hover-fg: #ffffff;
+  --same: #85adb3;
+  --changed: #f38787;
+  --error: #f38787;
+  --changed-a: #f38787;
+  --changed-b: #85adb3;
+  /* the exact colours at 25 % and 50 % over --bg */
+  --bg-a: #573232;
+  --bg-b: #2f3d3f;
+  --word-a: #8a4040;
+  --word-b: #3a565a;
   --ruler-window: rgba(180, 188, 196, 0.25);
   --hit: #4f4f4f;
   --hit-current: #666666;
-  --accent-hover: #d6004a;
+  --accent-hover: #a74040;
   --accent-hover-fg: #ffffff;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
@@ -156,7 +161,7 @@ input:where([type='text'], [type='search'], :not([type])):focus {
 }
 
 /* the open list of a select: where the browser lets it be styled (customizable select, Chromium), grey with the
-   chosen entry darker and #ff0059 under the pointer - instead of the system's blue; elsewhere the native list */
+   chosen entry darker and the red (--hover, white text) under the pointer - instead of the system's blue; elsewhere the native list */
 @supports (appearance: base-select) {
   select,
   ::picker(select) {
@@ -290,7 +295,7 @@ button.link:not(:disabled):hover {
 /* the text cut out of a left-to-right gradient; plain text colour where colours are forced (high contrast) */
 .wordmark {
   letter-spacing: -0.01em;
-  background: linear-gradient(90deg, var(--brand), var(--changed-b) 75%);
+  background: linear-gradient(90deg, var(--brand), var(--brand-b) 75%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -543,9 +548,9 @@ button.chip:not(:disabled):hover .count {
 
 /* the main action, once it can run: in the accent (Compare; Cancel and Clear stay secondary) */
 button.primary:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--accent-fill-fg);
 }
 
 button.primary:not(:disabled):hover {
@@ -1043,8 +1048,8 @@ mark.word.side-b {
 }
 
 .row.cursor .number {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--accent-fill);
+  color: var(--accent-fill-fg);
 }
 
 mark.hit {

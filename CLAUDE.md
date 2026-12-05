@@ -414,7 +414,7 @@ Rules:
   below it (`treeSelect`, ids from `PATH_SELECTION` = 2^20 in `handlers.ts`, one per path) and the patterns to the
   groups below it; a column (statistics, heatmap) chooses its group. Clearing the chip clears the selection.
 - Canvas rendering for anything with many elements (no SVG / DOM node per change).
-- **Colour-blind safe** palette (blue / red-pink, not green / red) and the kind of change is always also shown as a
+- **Colour-blind safe** palette (blue / red, not green / red) and the kind of change is always also shown as a
   symbol (`+ - ~ ↕`), never by colour alone.
 
 ### Accessibility
@@ -422,7 +422,7 @@ Rules:
 - **Checked by axe** (`e2e/accessibility.spec.ts`, WCAG 2.1 A / AA): the start page, every kind of result (text,
   tree, table, Excel with tabs) and the licenses page, in light and dark mode. A new view or state gets a case
   there. The start page and an example result are also checked at phone width. Text colours keep 4.5:1 on every
-  background they appear on (the red of side A is `#c00043` in light mode, `#ff85ad` in dark mode, for that reason). The check waits until
+  background they appear on (the red of side A is `#b24444` in light mode, `#f38787` in dark mode, for that reason). The check waits until
   running transitions end, so it sees the final colours.
 - **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
   view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
@@ -441,35 +441,41 @@ Rules:
 
 ### Design
 
-- **Two colours only** (besides greys): `#ff0059` (brand, accent, side A) and blue (side B). Nothing else gets a
-  colour of its own - errors use the A colour, search hits are grey, the charts use `--accent` and the change
-  colours, and even the browser's blue clear button in search fields is replaced by a grey one. Open select lists
-  use customizable select (`appearance: base-select`, in `@supports`) where available (Chromium): chosen entry
-  grey, entry under the pointer `#ff0059`; other browsers keep their native list (system highlight colour). A new element
-  picks from these tokens.
+- **Two colours only** (besides greys): red `#ef5b5b` (brand, accent, side A) and blue `#508991` (side B). Nothing
+  else gets a colour of its own - errors use the A colour, search hits are grey, the charts use `--accent` and the
+  change colours, and even the browser's blue clear button in search fields is replaced by a grey one. Open select
+  lists use customizable select (`appearance: base-select`, in `@supports`) where available (Chromium): chosen
+  entry grey, entry under the pointer `--hover` with white text; other browsers keep their native list (system
+  highlight colour). A new element picks from these tokens.
 - **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`
-  for outlines, focus and charts with `--accent-fg` on it, `--accent-text` for other text in the accent hue,
-  `--link`, `--button-bg` / `--button-border` / `--button-pressed`, `--hover` / `--hover-fg`, `--accent-hover`, `--brand`, the change colours, `--hit` / `--hit-current`), spacing `--space-1..6`,
-  type `--text-xs/s/m/base/l`, radii `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses
-  them instead of literal values; dark mode only overrides colours. Dark mode is a dark grey (`--bg` `#242424`,
-  `--surface` `#2e2e2e`), not black.
-- **Brand / accent**: the wordmark is "deltastic" in a left-to-right gradient (blue reached at 75 %) from `#ff0059` (`--brand`, both
-  modes; large bold text, so 3:1 suffices - it has 3.9:1 on white, 4.0:1 on `#242424`) to the side-B blue
-  (`--changed-b`, `#1f5fa8` / `#8cbcf5`), plain `CanvasText` under `forced-colors`; no icon in the header. `#ff0059` is too
-  light for small text, so the same hue comes in steps: links (`--link`) `#d6004a` / `#ff5c92` - as close to
-  `#ff0059` as 4.5:1 on `--bg` and `--surface` allows; `--accent` `#d6004a` / `#ff0059`; `--accent-text` and
-  `--changed-a` `#c00043` / `#ff85ad`. System fonts only.
-  `docs/logo.svg` is the same wordmark with fixed colours; the favicon a delta outline in `#ff0059`.
+  for outlines, focus and charts, `--accent-fill` / `--accent-fill-fg` where white text sits on the red,
+  `--accent-text` for other text in the red, `--link`, `--button-bg` / `--button-border` / `--button-pressed`,
+  `--hover` / `--hover-fg`, `--accent-hover` / `--accent-hover-fg`, `--brand` / `--brand-b`, the change colours,
+  `--hit` / `--hit-current`), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii `--radius-s/m/l`,
+  `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark mode only
+  overrides colours. Dark mode is a dark grey (`--bg` `#242424`, `--surface` `#2e2e2e`), not black.
+- **Exact or closest passing**: the two colours are used exactly wherever no text sits on them - the wordmark,
+  `--accent` (outlines, focus, charts, bars; 3.3:1 on white, enough for non-text), the icicle, the favicon and the
+  tints below. Text on them is white, and white on `#ef5b5b` is only 3.3:1 (on `#508991` 3.9:1), so where white
+  text sits on the red the closest shade with 4.5:1 is used: `--accent-fill` / `--hover` `#c94c4c` (16 % black
+  mixed in). Coloured text uses the closest shades with 4.5:1 on `--bg`, `--surface` and both change backgrounds:
+  `--accent-text` / `--changed-a` `#b24444` / `#f38787`, `--changed-b` / `--same` `#417076` / `#85adb3`, links
+  (`--link`, only on `--bg` / `--surface`) `#c24a4a` / `#f06a6a`. Shades are the exact colour mixed with black
+  (light) or white (dark), so they keep its hue.
+- **Brand**: the wordmark is "deltastic" in a left-to-right gradient from `--brand` `#ef5b5b` to `--brand-b`
+  `#508991` (reached at 75 %), both modes (large bold text, so 3:1 suffices - 3.3:1 / 3.9:1 on white, 4.7:1 /
+  3.9:1 on `#242424`); plain `CanvasText` under `forced-colors`; no icon in the header. System fonts only.
+  `docs/logo.svg` is the same wordmark; the favicon a delta outline in `#ef5b5b`.
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
-  `--word-b` for changed words and the values in the change tree. The A shades are `#ff0059` mixed into the page
-  background (light: 12 % / 30 %, dark: 25 % / 50 %), so they all share one hue - shades picked by eye drifted
-  towards purple. `--changed-a` / `--changed-b` / `--accent-text` as text keep 4.5:1 on `--bg`, `--surface` and
-  both change backgrounds - check that (axe) when touching any of them.
-- **Buttons** are grey (`--button-bg`; `secondary` and chips outlined) and turn `#ff0059` with black text only on
-  hover (`--hover`, 5.4:1); a pressed toggle is a darker grey, a pressed chip a `--fg` outline - so pink on a
-  button means hover, with one exception: the main Compare button (`primary`) is `--accent` as soon as it can run
-  (white on `#d6004a` / black on `#ff0059`) and a darker shade on hover (`--accent-hover` `#b8003f` / `#d6004a`,
-  white text: black on `#d6004a` would be only 4:1); disabled it is grey. Charts like the icicle use at most 40 % of `#ff0059` over the surface, with `--fg`
+  `--word-b` for changed words and the values in the change tree. They are the exact colours mixed into the page
+  background (light: red 12 % / 30 %, the paler blue 18 % / 40 %; dark: 25 % / 50 %), so they share their hue.
+  `--changed-a` / `--changed-b` / `--accent-text` as text keep 4.5:1 on `--bg`, `--surface` and both change
+  backgrounds - check that (axe) when touching any of them.
+- **Buttons** are grey (`--button-bg`; `secondary` and chips outlined) and turn red (`--hover` `#c94c4c`, white
+  text) only on hover; a pressed toggle is a darker grey, a pressed chip a `--fg` outline - so red on a button
+  means hover, with one exception: the main Compare button (`primary`) is `--accent-fill` as soon as it can run
+  and a darker shade on hover (`--accent-hover` `#a74040`), white text in both modes; disabled it is grey. Charts
+  like the icicle use at most 40 % of `--brand` over the surface, with `--fg`
   text. A plain `<button>` is the primary one; `secondary`, `link`, `chip`, `swap` and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
   needs the same.
