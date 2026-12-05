@@ -45,7 +45,9 @@ export function ComparePage() {
     if (!confirmed && largest > limits.softBytes && largest <= limits.hardBytes) {
       setLargeWarning(
         `These files are large (${formatBytes(fileA.size)} and ${formatBytes(fileB.size)}). Comparing them may take ` +
-          'a while and needs a lot of memory.',
+          (limits === LIMITS.text && largest > LIMITS.text.indexBytes
+            ? 'a while; they are compared from an index of their lines, so they never have to fit into memory.'
+            : 'a while and needs a lot of memory.'),
       );
       return;
     }

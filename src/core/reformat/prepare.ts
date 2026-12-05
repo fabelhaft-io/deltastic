@@ -46,9 +46,19 @@ export const DEFAULT_REFORMAT_SETTINGS: ReformatSettings = {
  * - `formats-differ`: the sides have different formats
  * - `error`: a side has a syntax error, both are compared as plain text
  * - `workbook`: Excel workbooks, compared as text: their sheets as tab-separated values
+ * - `too-large`: it would apply, but the files are larger than `LIMITS.reformat.prettyBytes`
  */
 export type ReformatReason =
-  'off' | 'chosen' | 'minified' | 'delimiters' | 'not-minified' | 'no-format' | 'formats-differ' | 'error' | 'workbook';
+  | 'off'
+  | 'chosen'
+  | 'minified'
+  | 'delimiters'
+  | 'not-minified'
+  | 'no-format'
+  | 'formats-differ'
+  | 'error'
+  | 'workbook'
+  | 'too-large';
 
 export interface CsvInfo {
   /** detected per side (`,` if none was found) */
@@ -75,7 +85,11 @@ export interface ReformatInfo {
   csv: CsvInfo | null;
 }
 
-export type PreparedText = { kind: 'text'; a: TextFile; b: TextFile; reformat: ReformatInfo } | { kind: 'binary' };
+/** `indexed`: too large to hold in memory, nothing reformatted - compare the files in index mode. */
+export type PreparedText =
+  | { kind: 'text'; a: TextFile; b: TextFile; reformat: ReformatInfo }
+  | { kind: 'indexed'; reformat: ReformatInfo }
+  | { kind: 'binary' };
 
 interface Plan {
   format: TextFormat | null;
@@ -137,6 +151,9 @@ export function planReformat(
     notes.push(
       `Canonical form needs the whole document in memory; files above ${LIMIT_MB} MB are only pretty-printed.`,
     );
+  }
+  if (largestBytes > LIMITS.reformat.prettyBytes) {
+    return off('too-large');
   }
   return { format, applied, reason, notes, csvLayout };
 }
@@ -218,6 +235,9 @@ export async function readForComparison(
     csv.layout = csvLayout;
   }
   const info = { detected, minified, csv };
+  if (applied === 'off' && Math.max(a.size, b.size) > LIMITS.text.indexBytes) {
+    return { kind: 'indexed', reformat: { ...info, ...withoutLayout(plan), error: null } };
+  }
 
   let error: ReformatInfo['error'] = null;
   if (format && applied !== 'off') {

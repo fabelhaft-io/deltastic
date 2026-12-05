@@ -181,4 +181,25 @@ describe('structural comparison', () => {
       structureError: expect.stringContaining('too large to compare by structure'),
     });
   });
+
+  it('compares text above the index limit in index mode, with rows and search read from the files', async () => {
+    const handlers = createHandlers();
+    const line = `${'x'.repeat(99)}\n`;
+    const count = Math.ceil(LIMITS.text.indexBytes / line.length) + 10;
+    const a = new Blob([line.repeat(count)]);
+    const b = new Blob([line.repeat(1000), 'changed\n', line.repeat(count - 1001)]);
+    const result = await handlers.compare.run({ a, b, ...settings }, ctx);
+    expect(result).toMatchObject({ kind: 'text', summary: { indexed: true, stats: { modified: 1 } } });
+    const layout = unwrapTransfer(await handlers.layout.run({ mode: 'split', context: 1, expanded: [] }, ctx)).value;
+    const { rows } = unwrapTransfer(
+      await handlers.rows.run({ layoutId: layout.layoutId, from: 0, count: 5 }, ctx),
+    ).value;
+    expect(rows).toContainEqual(
+      expect.objectContaining({ kind: 'replace', b: expect.objectContaining({ index: 1000, text: 'changed' }) }),
+    );
+    const search = unwrapTransfer(await handlers.search.run({ query: 'changed', caseSensitive: true }, ctx)).value;
+    expect(search.total).toBe(1);
+    // nothing to download: index mode never reformats
+    await expect(async () => handlers.formatted.run({ side: 'a' }, ctx)).rejects.toThrow('index');
+  });
 });

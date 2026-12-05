@@ -9,9 +9,18 @@
 const MiB = 1024 * 1024;
 
 export const LIMITS = {
-  text: { softBytes: 25 * MiB, hardBytes: 150 * MiB },
-  /** canonical JSON / XML holds the whole document as a tree (pretty-printing streams and has no limit) */
-  reformat: { canonicalBytes: 25 * MiB },
+  /**
+   * - index: above it a file is compared in index mode - per line only offset, line ending and hash are kept, the
+   *   lines shown are read back from the file (bench: 2 x 200 MiB ~5.5 s, peak ~190 MiB; in memory a file takes
+   *   about two bytes per byte)
+   * - hard: index mode takes ~0.5 bytes per byte at its peak and ~3 s per 100 MiB
+   */
+  text: { softBytes: 25 * MiB, indexBytes: 50 * MiB, hardBytes: 500 * MiB },
+  /**
+   * canonical JSON / XML holds the whole document as a tree; pretty-printing streams, but its output lines are held
+   * in memory (no index mode for them): larger files are compared as they are
+   */
+  reformat: { canonicalBytes: 25 * MiB, prettyBytes: 150 * MiB },
   /**
    * the structural comparison holds both trees, the changes and the change tree: ~40 bytes of heap per byte of
    * JSON, ~30 per byte of XML (bench:tree, 50 MiB per side ~1.9 / ~1.5 GiB). Larger files are compared as text,

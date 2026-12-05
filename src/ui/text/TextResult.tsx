@@ -77,7 +77,10 @@ function encodingName(info: TextSideInfo): string {
   return info.bom && info.encoding === 'utf-8' ? `${name} with BOM` : name;
 }
 
-/** Differences that are not line changes: encoding, BOM, line endings, final newline, simplified regions. */
+/**
+ * Differences that are not line changes (encoding, BOM, line endings, final newline), simplified regions, and how
+ * large files were compared.
+ */
 function Notices({ summary }: { summary: TextSummary }) {
   const { a, b, options } = summary;
   const notices: string[] = [];
@@ -101,6 +104,11 @@ function Notices({ summary }: { summary: TextSummary }) {
   if (!summary.exact) {
     notices.push(
       'Some regions differ too much to be compared line by line in reasonable time; they are shown as replaced as a whole.',
+    );
+  }
+  if (summary.indexed) {
+    notices.push(
+      'Large files: compared from an index of their lines, so they never have to fit into memory. The lines shown are read from the files as you scroll; a search reads both files again.',
     );
   }
   if (notices.length === 0) {

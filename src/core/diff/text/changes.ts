@@ -89,8 +89,8 @@ export class ChangeList {
 
   private async entry(i: number): Promise<ChangeEntry> {
     const block = this.comparison.blocks[this.changeBlocks[i] as number] as DiffBlock;
-    const lineA = block.aEnd > block.aStart ? (this.comparison.a.lines[block.aStart] as string) : null;
-    const lineB = block.bEnd > block.bStart ? (this.comparison.b.lines[block.bStart] as string) : null;
+    const lineA = block.aEnd > block.aStart ? await this.comparison.a.lines.line(block.aStart) : null;
+    const lineB = block.bEnd > block.bStart ? await this.comparison.b.lines.line(block.bStart) : null;
     const words =
       lineA !== null && lineB !== null ? await diffWords(lineA, lineB, this.comparison.summary.options) : null;
     const snippet = (line: string | null, parts: WordPart[] | undefined) =>

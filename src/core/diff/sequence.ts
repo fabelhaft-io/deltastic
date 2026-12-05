@@ -27,6 +27,11 @@ export interface SequenceDiffOptions {
   workLimit?: number;
   /** Progress phase name; progress counts resolved elements of both sequences. */
   phase?: string;
+  /**
+   * All ids are in `[0, idCount)` (interned lines): large ranges then find their unique elements with a typed
+   * array instead of a Map - 4 bytes per id instead of ~50 per distinct element.
+   */
+  idCount?: number;
 }
 
 export const DEFAULT_WORK_LIMIT = 100_000_000;
@@ -98,7 +103,10 @@ export async function diffSequences(
     if (a0 === a1 || b0 === b1) {
       // only deletions or only insertions left
       resolved += a1 - a0 + (b1 - b0);
-    } else if (withAnchors && (await pushAnchoredGaps(a, b, a0, a1, b0, b1, stack, matchA, matchB, matchLength, ctx))) {
+    } else if (
+      withAnchors &&
+      (await pushAnchoredGaps(a, b, a0, a1, b0, b1, stack, matchA, matchB, matchLength, options.idCount, ctx))
+    ) {
       // the gaps between the anchors are on the stack
     } else {
       const split = await bisect(a, b, a0, a1, b0, b1, workLimit, ctx);
@@ -134,11 +142,12 @@ async function pushAnchoredGaps(
   matchA: number[],
   matchB: number[],
   matchLength: number[],
+  idCount: number | undefined,
   ctx: TaskContext,
 ): Promise<boolean> {
   // id -> its position if unique in the range, -1 if it occurs more than once
-  const positionsA = await uniquePositions(a, a0, a1, ctx);
-  const positionsB = await uniquePositions(b, b0, b1, ctx);
+  const positionsA = await uniquePositions(a, a0, a1, idCount, ctx);
+  const positionsB = await uniquePositions(b, b0, b1, idCount, ctx);
 
   // candidates in increasing a-position: unique in both ranges
   const candA: number[] = [];
@@ -201,12 +210,46 @@ async function pushAnchoredGaps(
   return true;
 }
 
+interface Positions {
+  /** the position of an id if unique in the range, -1 if repeated, undefined if absent */
+  get(id: number): number | undefined;
+}
+
+/** Ranges at least this long (and an eighth of the id space) use a typed array for `uniquePositions`. */
+const DENSE_RANGE = 1 << 16;
+const ABSENT = -2;
+
+class DensePositions implements Positions {
+  private readonly positions: Int32Array;
+
+  constructor(positions: Int32Array) {
+    this.positions = positions;
+  }
+
+  get(id: number): number | undefined {
+    const position = this.positions[id];
+    return position === undefined || position === ABSENT ? undefined : position;
+  }
+}
+
 async function uniquePositions(
   seq: ArrayLike<number>,
   start: number,
   end: number,
+  idCount: number | undefined,
   ctx: TaskContext,
-): Promise<Map<number, number>> {
+): Promise<Positions> {
+  if (idCount !== undefined && end - start >= DENSE_RANGE && end - start >= idCount / 8) {
+    const dense = new Int32Array(idCount).fill(ABSENT);
+    for (let i = start; i < end; i++) {
+      const id = seq[i] as number;
+      dense[id] = dense[id] === ABSENT ? i : -1;
+      if ((i & 0xffff) === 0) {
+        await ctx.checkpoint();
+      }
+    }
+    return new DensePositions(dense);
+  }
   const positions = new Map<number, number>();
   for (let i = start; i < end; i++) {
     const id = seq[i] as number;

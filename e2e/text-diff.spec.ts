@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { chooseFile } from './helpers.ts';
 
@@ -223,4 +224,34 @@ test('takes a file dropped onto the text box', async ({ page }) => {
   });
   await page.getByLabel('Original (A)').dispatchEvent('drop', { dataTransfer });
   await expect(page.getByTestId('slot-A')).toContainText('dropped.txt');
+});
+
+test('compares files above the index limit from an index of their lines', async ({ page }, testInfo) => {
+  // 55 MiB per file: index mode (LIMITS.text.indexBytes is 50 MiB); B has one changed line far down
+  const line = (i: number) => `${String(i).padStart(9, '0')} ${'lorem ipsum '.repeat(7)}\n`;
+  const count = Math.ceil((55 * 1024 * 1024) / line(0).length);
+  const rows = Array.from({ length: count }, (_, i) => line(i));
+  const pathA = testInfo.outputPath('large-a.txt');
+  const pathB = testInfo.outputPath('large-b.txt');
+  await writeFile(pathA, rows.join(''));
+  rows[400_000] = 'the only changed line\n';
+  await writeFile(pathB, rows.join(''));
+
+  await page.goto('./');
+  await page.getByLabel('File for side A', { exact: true }).setInputFiles(pathA);
+  await page.getByLabel('File for side B', { exact: true }).setInputFiles(pathB);
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.getByText(/compared from an index of their lines/)).toBeVisible();
+  await page.getByRole('button', { name: 'Compare anyway' }).click();
+
+  const summary = page.getByTestId('summary');
+  await expect(summary).toContainText('Large files: compared from an index of their lines', { timeout: 30_000 });
+  await expect(summary).toContainText('~1 modified');
+  const diff = page.getByTestId('diff-scroll');
+  await expect(diff).toContainText('the only changed line');
+  await expect(diff).toContainText('000399999');
+
+  const search = page.getByLabel('Search in both files');
+  await search.fill('only changed');
+  await expect(page.getByTestId('search-status')).toHaveText('1 match', { timeout: 30_000 });
 });

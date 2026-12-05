@@ -105,7 +105,8 @@ npm run typecheck
 npm run lint           # eslint + prettier --check
 npm run format         # prettier --write
 npm run licenses:check # license allow-list check without building
-npm run bench          # text diff: generated files of 1-150 MiB, time and retained memory (npm run bench -- 50)
+npm run bench          # text diff: generated files of 1-150 MiB, time and retained memory (npm run bench -- 50);
+                       #   index mode: npm run bench -- --index 200
 npm run bench:reformat # Reformat: minified JSON / XML (pretty, canonical), CSV (each layout); -- 100 for 100 MiB
 npm run bench:tree     # structural diff of JSON / XML records
 npm run bench:table    # table diff of CSV records (by position, by key)
@@ -128,7 +129,9 @@ src/
   core/                 # framework-free, no DOM: runs in the worker, in tests and (later) in a CLI
     model/              # TaskContext (checkpoint / progress / cancel); tree.ts: JsonNode, PathRef, JSON Pointers;
                         #   table.ts: Table; hash.ts: 53-bit string hashes (trees and table rows)
-    formats/            # one module per format -> model; text/: decoding (BOM, UTF-8, windows-1252), line splitting;
+    formats/            # one module per format -> model; text/: decoding (BOM, UTF-8, windows-1252), line splitting,
+                        #   source.ts (LineSource: lines in memory or read back from the file), indexed.ts (index
+                        #   mode: line index, hash interning);
                         #   json/parse.ts: JSON / JSON5 -> tree; xml/parse.ts: XML -> tree; csv/table.ts: CSV ->
                         #   Table; xlsx/: zip reader, workbook reader (sheets -> tables), as text, a test writer
     reformat/           # lexers + pretty-printers / canonicalizers for the text view
@@ -482,11 +485,45 @@ Rules:
   (13.6 MiB files, 256 MiB unpacked): ~13 s, ~290 MiB kept. `LIMITS.xlsx`: a warning above 10 MiB per file, refused
   above 50 MiB, and at most 500 MiB unpacked for both sides (~800k rows of six columns, ~25 s, ~600 MiB) - the
   real limit, since files compress very differently.
-- **Text, measured** (M1; Node 24 and Chromium on a desktop): soft limit **25 MiB**, hard limit **150 MiB** per
-  file (`core/limits.ts`). Two 150 MiB files: read ~2 s, diff ~6 s (also in the worst case, thanks to the budget),
-  ~300 MiB kept in the worker (about one byte per byte of input for ASCII text; non-Latin-1 text needs about
-  twice that). Chromium: two 140 MiB files ~7 s to the first rows, jumping to a change ~50 ms. Above the hard
-  limit the files are compared byte by byte.
+- **Text, measured** (M1; Node 24 and Chromium on a desktop): in memory, two 150 MiB files: read ~2 s, diff ~6 s
+  (also in the worst case, thanks to the budget), ~300 MiB kept in the worker (about one byte per byte of input for
+  ASCII text; non-Latin-1 text needs about twice that). Chromium: two 140 MiB files ~7 s to the first rows, jumping
+  to a change ~50 ms.
+- **Text in index mode, measured** (M8; `npm run bench -- --index 200`): two 200 MiB files (4 M lines each): read +
+  diff ~5.5 s, peak ~190 MiB live in the worker (after GC; with 20 % of the lines changed ~200 MiB, nothing in
+  common ~250 MiB), a page of rows ~1-2 ms, a search ~3 s (it reads both files again). Kept after the diff: ~9
+  bytes per line plus the diff blocks (with 20 % changed the blocks dominate, ~330 MiB). Chromium: two 234 MB
+  files ~7.5 s to the first rows, jumping to a change ~40 ms, a search ~4 s. Hence `LIMITS.text`: a warning above
+  25 MiB, index mode above **50 MiB**, byte comparison above **500 MiB** per file (~15 s, ~0.5 bytes per byte at
+  the peak).
+
+### Index mode
+
+Text files above `LIMITS.text.indexBytes` (50 MiB) are compared without holding their text
+(`core/formats/text/indexed.ts`, `compareIndexedFiles` in `core/diff/text/compare.ts`):
+
+- **One streaming pass per file**: decoded in 1 MiB chunks with the same encoding rules as `readText` (BOM, strict
+  UTF-8, windows-1252) and split by the same `LineSplitter` (with an `onLine` callback instead of keeping lines).
+  Per line only its **byte offset** (`Uint32Array`, hence files below 4 GiB; UTF-8 byte lengths are counted from
+  the decoded text - exact, since UTF-8 is decoded strictly), its line ending and a **64-bit hash of its key**
+  (`normalizeLine` with the options: whitespace, case, line endings) are kept. The final offset must equal the file
+  size, or the index throws instead of showing shifted lines.
+- **Interning** (`internHashes`): an open-addressing table over the hashes of both files (8 bytes per slot, at most
+  70 % full); a line's id is its slot, written over the low hash lane in place, then the table is dropped. Two
+  different lines with the same 64-bit hash would count as equal - about 1 in 2 million for 8 million distinct
+  lines, accepted and documented.
+- **The diff** is the normal sequence diff on the ids; with `idCount` set, large ranges find unique lines with a
+  typed array instead of a Map (also used for texts in memory).
+- **Reading back**: views get lines through `LineSource` (`core/formats/text/source.ts`): `MemoryLines` (a string
+  array) or `IndexedLines`, which reads blocks of 256 lines by their offsets (`blob.slice`, decoded and split again)
+  and keeps the last 64 blocks; `chunks()` streams all lines in ~4 MiB pieces for the search.
+- **No Reformat** in index mode: a formatted text has no byte offsets in the file. Files that would be reformatted
+  stay in memory up to `LIMITS.reformat.prettyBytes` (150 MiB); above it Reformat is off with reason `too-large`
+  and a hint. The summary has `indexed: true`, shown as a note.
+- **Not done**: a node index for JSON / XML (path, byte range, subtree hash per node). Larger JSON / XML than
+  `LIMITS.tree.hardBytes` is compared as text - in index mode above 50 MiB - which covers "what changed where" for
+  big files; a structural index would need a streaming JSON / XML lexer that records byte ranges, and the tree diff
+  would have to read subtrees back. Revisit if large structural comparisons are asked for.
 
 ### Streaming view
 

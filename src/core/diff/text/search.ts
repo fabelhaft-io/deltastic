@@ -1,4 +1,5 @@
 import type { TaskContext } from '../../model/task.ts';
+import type { LineSource } from '../../formats/text/source.ts';
 import type { DiffBlock } from '../sequence.ts';
 import type { TextComparison } from './compare.ts';
 import type { LinePosition, ViewMode } from './layout.ts';
@@ -61,16 +62,18 @@ export class TextSearch {
   ): Promise<TextSearch> {
     const needle = caseSensitive ? query : query.toLowerCase();
     const total = comparison.a.lines.length + comparison.b.lines.length;
-    const matches = async (lines: string[], done: number): Promise<Uint8Array> => {
-      const result = new Uint8Array(lines.length);
-      for (let i = 0; i < lines.length; i++) {
-        if (i % CHUNK === 0) {
-          ctx.progress('search', done + i, total);
-          await ctx.checkpoint();
-        }
-        const line = lines[i] as string;
-        if ((caseSensitive ? line : line.toLowerCase()).includes(needle)) {
-          result[i] = 1;
+    const matches = async (source: LineSource, done: number): Promise<Uint8Array> => {
+      const result = new Uint8Array(source.length);
+      for await (const { from, lines } of source.chunks(ctx)) {
+        for (let i = 0; i < lines.length; i++) {
+          if (i % CHUNK === 0) {
+            ctx.progress('search', done + from + i, total);
+            await ctx.checkpoint();
+          }
+          const line = lines[i] as string;
+          if ((caseSensitive ? line : line.toLowerCase()).includes(needle)) {
+            result[from + i] = 1;
+          }
         }
       }
       return result;

@@ -1,5 +1,7 @@
-import { lineEndingStyle, type TextEncoding, type TextFile } from '../../formats/text/read.ts';
+import { indexText, internHashes } from '../../formats/text/indexed.ts';
 import { EOL } from '../../formats/text/lines.ts';
+import { lineEndingStyle, type TextEncoding, type TextFile } from '../../formats/text/read.ts';
+import { IndexedLines, MemoryLines, type LineSource } from '../../formats/text/source.ts';
 import type { TaskContext } from '../../model/task.ts';
 import { diffSequences, type DiffBlock } from '../sequence.ts';
 
@@ -52,11 +54,23 @@ export interface TextSummary {
   /** see `SequenceDiff.exact` */
   exact: boolean;
   options: TextDiffOptions;
+  /** index mode: the lines are read from the files as they are shown (large files) */
+  indexed: boolean;
+}
+
+/** One side of a comparison: its lines (in memory or read back from the file) and what the summary reports. */
+export interface TextSide {
+  lines: LineSource;
+  eols: Uint8Array;
+  encoding: TextEncoding;
+  bom: boolean;
+  sizeBytes: number;
+  longestLine: number;
 }
 
 export interface TextComparison {
-  a: TextFile;
-  b: TextFile;
+  a: TextSide;
+  b: TextSide;
   blocks: DiffBlock[];
   summary: TextSummary;
 }
@@ -84,7 +98,7 @@ async function internLines(
   b: TextFile,
   options: TextDiffOptions,
   ctx: TaskContext,
-): Promise<{ idsA: Int32Array; idsB: Int32Array }> {
+): Promise<{ idsA: Int32Array; idsB: Int32Array; idCount: number }> {
   const ids = new Map<string, number>();
   const total = a.lines.length + b.lines.length;
   let done = 0;
@@ -109,30 +123,86 @@ async function internLines(
   const idsA = await intern(a);
   const idsB = await intern(b);
   ctx.progress('index', total, total);
-  return { idsA, idsB };
+  return { idsA, idsB, idCount: ids.size };
 }
 
+/** Compares two texts held in memory. */
 export async function compareTextFiles(
   a: TextFile,
   b: TextFile,
   options: TextDiffOptions,
   ctx: TaskContext,
 ): Promise<TextComparison> {
-  const { idsA, idsB } = await internLines(a, b, options, ctx);
-  const { blocks, exact } = await diffSequences(idsA, idsB, ctx, { phase: 'diff' });
-  return { a, b, blocks, summary: { a: sideInfo(a), b: sideInfo(b), stats: statsOf(blocks), exact, options } };
+  const { idsA, idsB, idCount } = await internLines(a, b, options, ctx);
+  const { blocks, exact } = await diffSequences(idsA, idsB, ctx, { phase: 'diff', idCount });
+  return comparisonOf(memorySide(a), memorySide(b), blocks, exact, options, false);
 }
 
-function sideInfo(file: TextFile): TextSideInfo {
-  const last = file.eols[file.eols.length - 1];
+/**
+ * Index mode: compares two large files without holding their text - each is read once into a line index (offset,
+ * line ending and key hash per line), the diff runs on the interned hashes, the views read lines back from the
+ * files. Null if a file is binary.
+ */
+export async function compareIndexedFiles(
+  a: Blob,
+  b: Blob,
+  options: TextDiffOptions,
+  ctx: TaskContext,
+): Promise<TextComparison | null> {
+  const key = (line: string, eol: number) => normalizeLine(line, eol, options);
+  const indexA = await indexText(a, key, ctx, 'read A');
+  if (indexA.kind === 'binary') {
+    return null;
+  }
+  const indexB = await indexText(b, key, ctx, 'read B');
+  if (indexB.kind === 'binary') {
+    return null;
+  }
+  const { idsA, idsB, idCount } = await internHashes(indexA.index, indexB.index, ctx);
+  const { blocks, exact } = await diffSequences(idsA, idsB, ctx, { phase: 'diff', idCount });
+  const side = (blob: Blob, index: typeof indexA.index): TextSide => ({
+    lines: new IndexedLines(blob, index),
+    eols: index.eols,
+    encoding: index.encoding,
+    bom: index.bom,
+    sizeBytes: index.sizeBytes,
+    longestLine: index.longestLine,
+  });
+  return comparisonOf(side(a, indexA.index), side(b, indexB.index), blocks, exact, options, true);
+}
+
+function memorySide(file: TextFile): TextSide {
   return {
-    lines: file.lines.length,
-    sizeBytes: file.sizeBytes,
+    lines: new MemoryLines(file.lines),
+    eols: file.eols,
     encoding: file.encoding,
     bom: file.bom,
-    lineEndings: lineEndingStyle(file.eols),
-    finalNewline: last !== undefined && last !== EOL.NONE,
+    sizeBytes: file.sizeBytes,
     longestLine: file.lines.reduce((longest, line) => Math.max(longest, line.length), 0),
+  };
+}
+
+function comparisonOf(
+  a: TextSide,
+  b: TextSide,
+  blocks: DiffBlock[],
+  exact: boolean,
+  options: TextDiffOptions,
+  indexed: boolean,
+): TextComparison {
+  return { a, b, blocks, summary: { a: sideInfo(a), b: sideInfo(b), stats: statsOf(blocks), exact, options, indexed } };
+}
+
+function sideInfo(side: TextSide): TextSideInfo {
+  const last = side.eols[side.eols.length - 1];
+  return {
+    lines: side.lines.length,
+    sizeBytes: side.sizeBytes,
+    encoding: side.encoding,
+    bom: side.bom,
+    lineEndings: lineEndingStyle(side.eols),
+    finalNewline: last !== undefined && last !== EOL.NONE,
+    longestLine: side.longestLine,
   };
 }
 

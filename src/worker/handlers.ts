@@ -18,7 +18,13 @@ import { exportTable } from '../core/diff/table/export.ts';
 import { MAX_COLUMNS_PER_REQUEST, TableView, type TableLayout } from '../core/diff/table/view.ts';
 import { compareWorkbookFiles } from '../core/diff/table/workbook.ts';
 import { compareBytes } from '../core/diff/bytes.ts';
-import { compareTextFiles, type TextComparison, type TextDiffOptions } from '../core/diff/text/compare.ts';
+import { MemoryLines } from '../core/formats/text/source.ts';
+import {
+  compareIndexedFiles,
+  compareTextFiles,
+  type TextComparison,
+  type TextDiffOptions,
+} from '../core/diff/text/compare.ts';
 import { ChangeList } from '../core/diff/text/changes.ts';
 import { TextLayout } from '../core/diff/text/layout.ts';
 import { TextSearch } from '../core/diff/text/search.ts';
@@ -267,7 +273,13 @@ export function createHandlers(): Handlers<DeltasticRequests> {
           }
         }
         const prepared = await readForComparison(a, b, names, reformat, ctx);
-        if (prepared.kind === 'binary') {
+        if (prepared.kind === 'indexed') {
+          comparison = await compareIndexedFiles(a, b, options, ctx);
+          if (comparison) {
+            return { kind: 'text', summary: comparison.summary, reformat: prepared.reformat, structureError };
+          }
+        }
+        if (prepared.kind !== 'text') {
           return { kind: 'bytes', reason: 'binary', bytes: await compareBytes(a, b, ctx), problem: null };
         }
         comparison = await compareTextFiles(prepared.a, prepared.b, options, ctx);
@@ -567,7 +579,11 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     formatted: {
       priority: 'page',
       run({ side }) {
-        return linesToBlob(requireComparison()[side === 'a' ? 'a' : 'b'].lines);
+        const { lines } = requireComparison()[side === 'a' ? 'a' : 'b'];
+        if (!(lines instanceof MemoryLines)) {
+          throw new Error('large files compared from an index are not reformatted');
+        }
+        return linesToBlob(lines.array);
       },
     },
 

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FORMAT_NAMES, type TextFormat } from '../../core/formats/detect.ts';
+import { LIMITS } from '../../core/limits.ts';
 import type { CsvLayout } from '../../core/reformat/csv.ts';
 import type { CsvInfo, ReformatInfo } from '../../core/reformat/prepare.ts';
 import type { WorkerClient } from '../../worker/client.ts';
@@ -38,6 +39,8 @@ export function ReformatNotice({ client, info, names }: ReformatNoticeProps) {
         'Both sides are CSV with one record per line, so they are compared as they are. Choose "pretty-print" under Reformat to align the columns or show one field per line.';
     } else if (reason === 'not-minified' && format) {
       hint = `Both sides are ${FORMAT_NAMES[format]} and readable as written, so they are compared line by line as they are. Choose "pretty-print" or "canonical" under Reformat to compare them formatted.`;
+    } else if (reason === 'too-large' && format) {
+      hint = `Both sides are ${FORMAT_NAMES[format]}, but larger than ${LIMITS.reformat.prettyBytes / (1024 * 1024)} MiB: too large to reformat in the browser, so they are compared line by line as they are.`;
     } else if (reason === 'formats-differ' && formatA && formatB) {
       hint = `A is ${formatA}, B is ${formatB}: compared as plain text.`;
     }

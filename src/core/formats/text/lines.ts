@@ -20,14 +20,22 @@ export interface TextSink {
 /**
  * Splits text into lines as it arrives in chunks: `\n`, `\r\n` and `\r` end a line, a `\r\n` split across two
  * chunks is recognized. Only the new chunk is scanned, so a single very long line costs O(n), not O(n²).
+ *
+ * With `onLine`, every line goes to it instead of being kept (`end` then returns no lines): the index mode reads
+ * files that way, keeping only what it computes per line.
  */
 export class LineSplitter implements TextSink {
+  private readonly onLine: ((line: string, eol: EolCode) => void) | null;
   private readonly lines: string[] = [];
   private readonly eols: number[] = [];
   /** pieces of the current, unfinished line */
   private carry: string[] = [];
   /** the previous chunk ended with `\r` - it may be the first half of `\r\n` */
   private pendingCR = false;
+
+  constructor(onLine: ((line: string, eol: EolCode) => void) | null = null) {
+    this.onLine = onLine;
+  }
 
   push(chunk: string): void {
     if (chunk.length === 0) {
@@ -87,6 +95,10 @@ export class LineSplitter implements TextSink {
       this.carry.push(tail);
       line = this.carry.join('');
       this.carry = [];
+    }
+    if (this.onLine) {
+      this.onLine(line, eol);
+      return;
     }
     this.lines.push(line);
     this.eols.push(eol);

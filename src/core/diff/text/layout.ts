@@ -203,8 +203,8 @@ export class TextLayout {
 
   /** Full texts of one or two lines (up to {@link DETAIL_MAX_CHARS}) with their word diff, for the detail panel. */
   async lineDetail(aIndex: number | null, bIndex: number | null): Promise<{ a: RowLine | null; b: RowLine | null }> {
-    const lineA = aIndex === null ? undefined : this.comparison.a.lines[aIndex];
-    const lineB = bIndex === null ? undefined : this.comparison.b.lines[bIndex];
+    const lineA = aIndex === null ? undefined : await this.comparison.a.lines.line(aIndex);
+    const lineB = bIndex === null ? undefined : await this.comparison.b.lines.line(bIndex);
     const words =
       lineA !== undefined && lineB !== undefined && lineA !== lineB
         ? await diffWords(lineA, lineB, this.comparison.summary.options)
@@ -331,14 +331,14 @@ export class TextLayout {
         return {
           type: 'line',
           kind: 'equal',
-          a: rowLine(segment.aStart + i, a.lines[segment.aStart + i] as string),
-          b: rowLine(segment.bStart + i, b.lines[segment.bStart + i] as string),
+          a: rowLine(segment.aStart + i, await a.lines.line(segment.aStart + i)),
+          b: rowLine(segment.bStart + i, await b.lines.line(segment.bStart + i)),
         };
       case 'delete':
         return {
           type: 'line',
           kind: 'delete',
-          a: rowLine(segment.aStart + i, a.lines[segment.aStart + i] as string),
+          a: rowLine(segment.aStart + i, await a.lines.line(segment.aStart + i)),
           b: null,
         };
       case 'insert':
@@ -346,7 +346,7 @@ export class TextLayout {
           type: 'line',
           kind: 'insert',
           a: null,
-          b: rowLine(segment.bStart + i, b.lines[segment.bStart + i] as string),
+          b: rowLine(segment.bStart + i, await b.lines.line(segment.bStart + i)),
         };
       case 'replace':
       case 'replace-a':
@@ -354,8 +354,8 @@ export class TextLayout {
         // the i-th line of A pairs with the i-th line of B within the block
         const aIndex = i < segment.aCount ? segment.aStart + i : null;
         const bIndex = i < segment.bCount ? segment.bStart + i : null;
-        const textA = aIndex === null ? undefined : (a.lines[aIndex] as string);
-        const textB = bIndex === null ? undefined : (b.lines[bIndex] as string);
+        const textA = aIndex === null ? undefined : await a.lines.line(aIndex);
+        const textB = bIndex === null ? undefined : await b.lines.line(bIndex);
         const words =
           textA !== undefined && textB !== undefined
             ? await diffWords(textA, textB, this.comparison.summary.options)

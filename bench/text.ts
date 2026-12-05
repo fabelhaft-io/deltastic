@@ -5,15 +5,23 @@
  *
  *   npm run bench                 all sizes and scenarios
  *   npm run bench -- 10 50        only these sizes (MiB)
+ *   npm run bench -- --index 200  index mode (lines read back from the files), with the peak memory
  */
-import { DEFAULT_TEXT_DIFF_OPTIONS, compareTextFiles, type TextComparison } from '../src/core/diff/text/compare.ts';
+import {
+  DEFAULT_TEXT_DIFF_OPTIONS,
+  compareIndexedFiles,
+  compareTextFiles,
+  type TextComparison,
+} from '../src/core/diff/text/compare.ts';
+import { TextSearch } from '../src/core/diff/text/search.ts';
 import { TextLayout } from '../src/core/diff/text/layout.ts';
 import { readText } from '../src/core/formats/text/read.ts';
 import type { TextFile } from '../src/core/formats/text/read.ts';
-import { immediateContext } from '../src/core/model/task.ts';
+import { immediateContext, type TaskContext } from '../src/core/model/task.ts';
 
 const MiB = 1024 * 1024;
 const DEFAULT_SIZES = [1, 10, 25, 50, 100, 150];
+const INDEX = process.argv.includes('--index');
 
 interface Scenario {
   name: string;
@@ -80,14 +88,54 @@ async function time<T>(run: () => Promise<T> | T): Promise<[T, number]> {
 interface Run {
   report: string[];
   /** what the worker keeps for the view; its memory = heap with it - heap without it */
-  kept: { fileA: TextFile; fileB: TextFile; comparison: TextComparison; layout: TextLayout } | null;
+  kept: { fileA: TextFile | null; fileB: TextFile | null; comparison: TextComparison; layout: TextLayout } | null;
 }
 
+/** Samples live heap + array buffers at checkpoints (after a GC, every 200 ms): the peak of a run, roughly. */
+function samplingContext(): { ctx: TaskContext; peak: () => number; reset: () => void } {
+  let peak = 0;
+  let last = 0;
+  const sample = () => {
+    // live memory, not garbage waiting for the collector
+    globalThis.gc?.();
+    const usage = process.memoryUsage();
+    peak = Math.max(peak, (usage.heapUsed + usage.arrayBuffers) / MiB);
+  };
+  const base = immediateContext();
+  return {
+    ctx: {
+      signal: base.signal,
+      checkpoint: () => {
+        // a full GC per sample: at most every 200 ms, so the time stays comparable
+        if (performance.now() - last > 200) {
+          sample();
+          last = performance.now();
+        }
+        return Promise.resolve();
+      },
+      progress: () => {},
+    },
+    peak: () => {
+      sample();
+      return peak;
+    },
+    reset: () => {
+      peak = 0;
+    },
+  };
+}
+
+/** Index mode: the generated files, held outside what is measured as kept (in a browser they are files on disk). */
+let files: { a: Blob; b: Blob } | null = null;
+
 async function bench(sizeMiB: number, scenario: Scenario) {
-  const result = await run(sizeMiB, scenario);
+  const result = INDEX ? await runIndexed(sizeMiB, scenario) : await run(sizeMiB, scenario);
   const withKept = memoryMiB();
   result.kept = null;
   const withoutKept = memoryMiB();
+  if (files !== null) {
+    files = null;
+  }
   console.log([...result.report, `kept ${Math.round(withKept - withoutKept)} MiB`].join(' | '));
 }
 
@@ -126,6 +174,41 @@ async function run(sizeMiB: number, scenario: Scenario): Promise<Run> {
   };
 }
 
+async function runIndexed(sizeMiB: number, scenario: Scenario): Promise<Run> {
+  const { a, b } = generate(sizeMiB, scenario);
+  files = { a, b };
+  const sampling = samplingContext();
+  const before = memoryMiB();
+  sampling.reset();
+  const [comparison, diffMs] = await time(() => compareIndexedFiles(a, b, DEFAULT_TEXT_DIFF_OPTIONS, sampling.ctx));
+  if (!comparison) {
+    throw new Error('generated files must be text');
+  }
+  const peak = sampling.peak() - before;
+  const layout = new TextLayout(comparison, { mode: 'split', context: 3, expanded: new Set() });
+  const [, viewMs] = await time(async () => {
+    layout.ruler(1000);
+    for (let from = 0; from < layout.totalRows; from += Math.max(1, Math.floor(layout.totalRows / 20))) {
+      await layout.rows(from, 60);
+    }
+  });
+  const [search, searchMs] = await time(() => TextSearch.run(comparison, 'description text 7', false, sampling.ctx));
+  const { stats, exact } = comparison.summary;
+  return {
+    report: [
+      `${String(sizeMiB).padStart(4)} MiB`,
+      scenario.name.padEnd(24),
+      `${comparison.a.lines.length.toLocaleString('en').padStart(10)} lines`,
+      `read + diff ${ms(diffMs)}`,
+      `20 pages ${ms(viewMs)}`,
+      `search ${ms(searchMs)} (${search.total.toLocaleString('en')} hits)`,
+      `${stats.changes.toLocaleString('en')} changes${exact ? '' : ' (budget hit)'}`,
+      `peak ~${Math.round(peak)} MiB`,
+    ],
+    kept: { fileA: null, fileB: null, comparison, layout },
+  };
+}
+
 /** Heap plus array buffers (Int32Array ids, eols), after a full GC. */
 function memoryMiB(): number {
   globalThis.gc?.();
@@ -139,6 +222,7 @@ function ms(value: number): string {
 
 const sizes = process.argv
   .slice(2)
+  .filter((arg) => arg !== '--index')
   .map(Number)
   .filter((size) => size > 0);
 if (!globalThis.gc) {
