@@ -443,7 +443,9 @@ Rules:
 
 - **Two colours only** (besides greys): `#ff0059` (brand, accent, side A) and blue (side B). Nothing else gets a
   colour of its own - errors use the A colour, search hits are grey, the charts use `--accent` and the change
-  colours, and even the browser's blue clear button in search fields is replaced by a grey one. A new element
+  colours, and even the browser's blue clear button in search fields is replaced by a grey one. Open select lists
+  use customizable select (`appearance: base-select`, in `@supports`) where available (Chromium): chosen entry
+  grey, entry under the pointer `#ff0059`; other browsers keep their native list (system highlight colour). A new element
   picks from these tokens.
 - **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`
   for outlines, focus and charts with `--accent-fg` on it, `--accent-text` for other text in the accent hue,

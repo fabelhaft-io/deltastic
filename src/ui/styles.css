@@ -144,6 +144,51 @@ input:where([type='text'], [type='search'], :not([type])):hover {
   border-color: var(--muted);
 }
 
+/* the open list of a select: where the browser lets it be styled (customizable select, Chromium), grey with the
+   chosen entry darker and #ff0059 under the pointer - instead of the system's blue; elsewhere the native list */
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  select::picker-icon {
+    color: var(--muted);
+  }
+
+  ::picker(select) {
+    margin-top: var(--space-1);
+    padding: var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-m);
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: var(--shadow);
+  }
+
+  select option {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-s);
+  }
+
+  select option:checked {
+    background: var(--button-pressed);
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: var(--hover);
+    color: var(--hover-fg);
+    outline: none;
+  }
+}
+
 input[type='checkbox'] {
   width: 1rem;
   height: 1rem;
