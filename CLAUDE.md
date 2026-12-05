@@ -513,7 +513,9 @@ Rules:
   like the icicle use at most 40 % of `--brand` over the surface, with `--fg`
   text. A plain `<button>` is the primary one; `secondary`, `link`, `chip`, `swap` and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
-  needs the same.
+  needs the same. One option is marked: "Compare by structure / as text" decides most about the result, so its
+  select has a 2 px `--accent` border and a hint below it (`key-setting`, `aria-describedby`) - keep that for this
+  one setting, or the mark stops meaning anything.
 - **Layout**: a top-to-bottom flow (header, slots, one full-width main button, empty page or options, result); the
   header gets compact once a result is shown (`onResultShown`). The main button is "Compare", "Cancel" while a
   comparison runs, and "Clear" (both sides and the result, back to the empty page; the options stay) while the

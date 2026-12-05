@@ -3,7 +3,7 @@ import type { TextFormat } from '../core/formats/detect.ts';
 import type { CsvLayout } from '../core/reformat/csv.ts';
 import type { ReformatMode, ReformatSettings } from '../core/reformat/prepare.ts';
 import type { Indent } from '../core/reformat/output.ts';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { formatArrayRules, parseArrayRules, parseIgnorePaths, type TreeDiffOptions } from '../core/normalize/tree.ts';
 import type { XmlNamespaces } from '../core/formats/xml/parse.ts';
 import type { HeaderSetting } from '../core/formats/csv/table.ts';
@@ -16,6 +16,7 @@ interface OptionsBarProps {
 }
 
 export function OptionsBar({ settings, onChange }: OptionsBarProps) {
+  const compareHint = useId();
   const { options, reformat } = settings;
   const setOptions = (next: Partial<TextDiffOptions>) => onChange({ ...settings, options: { ...options, ...next } });
   const setReformat = (next: Partial<ReformatSettings>) =>
@@ -125,9 +126,11 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
 
       <fieldset className="options" data-testid="structure-options">
         <legend>Structure (JSON, XML, CSV, Excel)</legend>
-        <label>
+        {/* the setting that decides most about the result: marked in the accent, with what it means beside it */}
+        <label className="key-setting">
           Compare{' '}
           <select
+            aria-describedby={compareHint}
             value={structure.enabled ? 'structure' : 'text'}
             onChange={(event) =>
               onChange({ ...settings, structure: { ...structure, enabled: event.target.value === 'structure' } })
@@ -137,6 +140,10 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
             <option value="text">as text</option>
           </select>
         </label>
+        <p id={compareHint} className="key-setting-hint">
+          Important - set it to fit your data: <strong>by structure</strong> compares keys, elements, rows and cells
+          (formatting doesn&apos;t count); <strong>as text</strong> compares the lines as written.
+        </p>
         <label>
           <input
             type="checkbox"

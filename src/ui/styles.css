@@ -671,6 +671,25 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   gap: var(--space-2);
 }
 
+/* the setting that decides most about the result ("Compare by structure / as text"): a border in the accent, also
+   on hover, and a line below saying what it means */
+.options .key-setting select,
+.options .key-setting select:hover:not(:disabled) {
+  border: 2px solid var(--accent);
+}
+
+.options .key-setting-hint {
+  flex-basis: 100%;
+  margin: calc(-1 * var(--space-1)) 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.options .key-setting-hint strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+
 /* a callout: warnings, errors and notes about a result share one shape */
 .warning,
 .status .error,
