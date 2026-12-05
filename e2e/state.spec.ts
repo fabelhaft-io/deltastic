@@ -171,3 +171,22 @@ test('a file dropped beside the slots is ignored instead of opened; the slots st
   expect(await dispatch('[data-testid="slot-A"] textarea')).toEqual({ dragover: true, drop: true });
   await expect(page.getByTestId('slot-A')).toContainText('dropped.txt');
 });
+
+test('"Compare by structure / as text" is kept: after a reload and when starting over', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('welcome').getByRole('button', { name: 'JSON', exact: true }).click();
+  const compare = page.getByRole('combobox', { name: /^Compare/ });
+  await expect(compare).toHaveValue('structure');
+  await compare.selectOption('text');
+  await expect(page.getByTestId('summary')).toContainText('modified');
+
+  await page.reload();
+  await page.getByTestId('welcome').getByRole('button', { name: 'JSON', exact: true }).click();
+  await expect(compare).toHaveValue('text');
+  await expect(page.getByTestId('summary')).toContainText('modified');
+
+  await page.getByRole('link', { name: 'deltastic', exact: true }).click();
+  await page.getByTestId('welcome').getByRole('button', { name: 'JSON', exact: true }).click();
+  await expect(compare).toHaveValue('text');
+  expect(await page.evaluate(() => window.localStorage.getItem('deltastic-compare'))).toBe('text');
+});

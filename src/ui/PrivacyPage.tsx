@@ -5,8 +5,8 @@ const GITHUB_PRIVACY = 'https://docs.github.com/site-policy/privacy-policies/git
 /**
  * The privacy policy (Datenschutzerklärung, GDPR Art. 13), in English and German - the German version is the one
  * that applies, and both must say the same. It describes what this app really does - keep it in step with the
- * code: files are processed only in the browser (principle 1, enforced by the CSP), the only thing stored is the
- * colour scheme (`theme.ts`), and the host's server logs are the only personal data that reach a server. The
+ * code: files are processed only in the browser (principle 1, enforced by the CSP), the only things stored are the
+ * colour scheme (`theme.ts`) and the compare mode (`compareMode.ts`), and the host's server logs are the only personal data that reach a server. The
  * hosting section is about GitHub Pages; another host needs its own.
  */
 export function PrivacyPage() {
@@ -59,11 +59,12 @@ export function PrivacyPage() {
 
         <h4>Storage in your browser</h4>
         <p>
-          If you choose the light or dark design with the switch at the top right, the page stores your choice (only the
-          word &ldquo;light&rdquo; or &ldquo;dark&rdquo;) in your browser&apos;s local storage (
-          <code>localStorage</code>), so that it is kept for your next visit. It never leaves your browser. The legal
-          basis is § 25(2) no. 2 TDDDG, as storing it is necessary for the function you asked for. You can delete it at
-          any time by clearing this site&apos;s data in your browser.
+          The page remembers two settings once you choose them, in your browser&apos;s local storage (
+          <code>localStorage</code>), so that they are kept for your next visit: the light or dark design from the
+          switch at the top right (only the word &ldquo;light&rdquo; or &ldquo;dark&rdquo;), and whether files are
+          compared by structure or as text (only the word &ldquo;structure&rdquo; or &ldquo;text&rdquo;). This
+          information never leaves your browser. The legal basis is § 25(2) no. 2 TDDDG, as storing it is necessary for
+          the function you asked for. You can delete it at any time by clearing this site&apos;s data in your browser.
         </p>
 
         <h4>Contact by e-mail</h4>
@@ -137,11 +138,12 @@ export function PrivacyPage() {
 
         <h4>Speicherung in Ihrem Browser</h4>
         <p>
-          Wenn Sie über den Schalter oben rechts zwischen hellem und dunklem Design wählen, speichert die Seite diese
-          Wahl (nur das Wort „light“ oder „dark“) im lokalen Speicher Ihres Browsers (<code>localStorage</code>), damit
-          sie beim nächsten Besuch erhalten bleibt. Diese Angabe verlässt Ihren Browser nicht. Rechtsgrundlage ist § 25
-          Abs. 2 Nr. 2 TDDDG, da die Speicherung für die von Ihnen gewünschte Funktion erforderlich ist. Sie können sie
-          jederzeit löschen, indem Sie die Websitedaten in Ihrem Browser entfernen.
+          Die Seite merkt sich zwei Einstellungen, sobald Sie sie wählen, im lokalen Speicher Ihres Browsers (
+          <code>localStorage</code>), damit sie beim nächsten Besuch erhalten bleiben: das helle oder dunkle Design über
+          den Schalter oben rechts (nur das Wort „light“ oder „dark“) und ob Dateien nach Struktur oder als Text
+          verglichen werden (nur das Wort „structure“ oder „text“). Diese Angaben verlassen Ihren Browser nicht.
+          Rechtsgrundlage ist § 25 Abs. 2 Nr. 2 TDDDG, da die Speicherung für die von Ihnen gewünschte Funktion
+          erforderlich ist. Sie können sie jederzeit löschen, indem Sie die Websitedaten in Ihrem Browser entfernen.
         </p>
 
         <h4>Kontakt per E-Mail</h4>

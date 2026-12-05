@@ -6,6 +6,7 @@ import { DEFAULT_STRUCTURE_SETTINGS } from '../core/diff/tree/compare.ts';
 import type { ArrayRule } from '../core/normalize/tree.ts';
 import type { Progress } from '../worker/client.ts';
 import { SwapIcon } from './brand/icons.tsx';
+import { storeByStructure, storedByStructure } from './compareMode.ts';
 import { EXAMPLES, type Example } from './examples.ts';
 import { FileSlot } from './FileSlot.tsx';
 import { formatBytes, formatNumber } from './format.ts';
@@ -24,6 +25,14 @@ const DEFAULT_SETTINGS: CompareSettings = {
   structure: DEFAULT_STRUCTURE_SETTINGS,
 };
 
+/** The default settings, with "Compare by structure / as text" as last chosen (`compareMode.ts`). */
+function initialSettings(): CompareSettings {
+  const byStructure = storedByStructure();
+  return byStructure === null
+    ? DEFAULT_SETTINGS
+    : { ...DEFAULT_SETTINGS, structure: { ...DEFAULT_SETTINGS.structure, enabled: byStructure } };
+}
+
 /** What the main button does: it is "Cancel" while a comparison runs, "Clear" while the result shows the inputs. */
 type MainAction = 'cancel' | 'clear' | 'compare';
 
@@ -37,7 +46,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
   const [slotB, setSlotB] = useState<SlotState>(EMPTY_SLOT);
   const a = useMemo(() => slotInput(slotA), [slotA]);
   const b = useMemo(() => slotInput(slotB), [slotB]);
-  const [settings, setSettings] = useState<CompareSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<CompareSettings>(initialSettings);
   const [largeWarning, setLargeWarning] = useState<string | null>(null);
   // Excel: the sheet shown last, shown again when the same files are compared again (e.g. with other options)
   const [sheet, setSheet] = useState<string | null>(null);
@@ -124,6 +133,9 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
   const mainAction: MainAction = running ? 'cancel' : shownCurrent ? 'clear' : 'compare';
 
   function changeSettings(next: CompareSettings) {
+    if (next.structure.enabled !== settings.structure.enabled) {
+      storeByStructure(next.structure.enabled);
+    }
     setSettings(next);
     rerunIfShown(a, b, next);
   }

@@ -532,7 +532,8 @@ Rules:
   shown or running comparison, not a cancelled or failed one. Any slot change or swap drops the large-file
   warning. A file dropped beside the slots is ignored (`guardFileDrops` in `App`), instead of the browser opening it.
   The headline starts over without a reload: `App` re-keys `ComparePage` (empty sides, no result, default
-  options; the worker is terminated by the unmount). One breakpoint, `max-width: 40rem`: slots stack (the swap icon turns), the toolbars
+  options - except "Compare by structure / as text", which is kept in `localStorage` once chosen (`compareMode.ts`),
+  like the colour scheme; the worker is terminated by the unmount). One breakpoint, `max-width: 40rem`: slots stack (the swap icon turns), the toolbars
   wrap. No page scrolls sideways on a phone (`e2e/start.spec.ts`): wide content lives in its own scroll region,
   and a scroll region that holds `.visually-hidden` text is `position: relative` (otherwise the absolutely
   positioned text escapes it and widens the page). That test runs twice: with the system fonts and with wider ones
@@ -810,7 +811,8 @@ type WorkerMessage =                                  // worker -> UI; every req
 - The **imprint** (`#/imprint`, `ImprintPage.tsx`) and the **privacy policy** (`#/privacy`, `PrivacyPage.tsx`),
   both linked in the footer, in English and German (the German version applies, and both versions must say the
   same), are what German law requires (§ 5 DDG, GDPR Art. 13); both take the operator from `Operator.tsx`. The
-  privacy policy states what the code does - files only in the browser, the colour scheme in `localStorage`, server logs only at the host (GitHub Pages): a new kind of storage, request or
+  privacy policy states what the code does - files only in the browser, the colour scheme and
+  the compare mode in `localStorage`, server logs only at the host (GitHub Pages): a new kind of storage, request or
   third-party content, or another host, needs it updated. Both are part of the build, so a self-hosted image
   shows them too - whoever hosts a fork publicly replaces them with their own.
 - Before the first release: a new ghcr.io package is **private** - make it public in the package settings after
