@@ -154,7 +154,7 @@ src/
     main.ts             # worker entry (started inline, see principle 1)
   ui/                   # React: file input (drag & drop, paste), options, comparison state, pages (#/licenses),
                         #   styles.css (design tokens, see "Design"), examples.ts (the "Try an example" pairs)
-    brand/              # Logo (inline SVG delta), Wordmark, icons (inline SVG)
+    brand/              # Wordmark, icons (inline SVG)
     text/               # text result: summary, TextDiffView (windowed rows), DiffRow, Ruler, LineDetail,
                         #   SearchBar, ChangesList; useWindowedList / usePages (windowing + page cache, shared)
     tree/               # structural result: TreeResult (summary, suggestions, exports), TreePatterns,
@@ -169,7 +169,7 @@ e2e/                    # Playwright tests against the production build (privacy
                         #   end); readme.shot.ts makes the README screenshots (npm run screenshots)
 docker/                 # nginx config of the Docker image (Dockerfile in the root)
 docs/screenshots/       # README images, generated
-docs/logo.svg           # logo for the README (mark + wordmark; public/favicon.svg is the mark alone)
+docs/logo.svg           # the wordmark for the README (public/favicon.svg: a delta outline in the brand colour)
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
@@ -421,7 +421,7 @@ Rules:
 - **Checked by axe** (`e2e/accessibility.spec.ts`, WCAG 2.1 A / AA): the start page, every kind of result (text,
   tree, table, Excel with tabs) and the licenses page, in light and dark mode. A new view or state gets a case
   there. The start page and an example result are also checked at phone width. Text colours keep 4.5:1 on every
-  background they appear on (the orange is `#a35200` in light mode for that reason). The check waits until
+  background they appear on (the orange is `#9a4c00` in light mode for that reason). The check waits until
   running transitions end, so it sees the final colours.
 - **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
   view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
@@ -437,12 +437,16 @@ Rules:
 ### Design
 
 - **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`,
-  `--accent-hover`, the change colours), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii
+  `--accent-hover`, `--brand`, the change colours), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii
   `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark
   mode only overrides colours.
-- **Brand**: the wordmark is "deltastic" with "delta" as a gradient from A-orange to B-blue (`--changed-a` ->
-  `--changed-b`, a plain colour under `forced-colors`), next to a delta outline in the same gradient (`ui/brand/`).
-  System fonts only. The favicon and `docs/logo.svg` are the same mark with fixed colours.
+- **Brand**: the wordmark is "deltastic" with "delta" in magenta (`--brand`: `#c2187a` light, `#ff5cc8` dark, 4.5:1
+  on the page) - deliberately not orange or blue, so it never reads as a change - with no icon in the header.
+  System fonts only. `docs/logo.svg` is the same wordmark with fixed colours; the favicon a delta outline in
+  `#c2187a`.
+- **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
+  `--word-b` for changed words and the values in the change tree. `--changed-a` / `--changed-b` as text keep 4.5:1
+  on both backgrounds - check that (axe) when touching any of them.
 - **Buttons**: a plain `<button>` is the primary one (accent background); `secondary`, `link`, `chip`, `swap`
   and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control

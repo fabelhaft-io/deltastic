@@ -1,4 +1,4 @@
-# <img src="docs/logo.svg" alt="deltastic" width="280" height="56">
+# <img src="docs/logo.svg" alt="deltastic" width="220" height="56">
 
 Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - and see what actually changed:
 not just which lines differ, but which keys, elements and cells.

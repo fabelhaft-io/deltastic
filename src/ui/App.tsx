@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Logo, Wordmark } from './brand/Logo.tsx';
+import { Wordmark } from './brand/Wordmark.tsx';
 import { ComparePage } from './ComparePage.tsx';
 import { LicensesPage } from './LicensesPage.tsx';
 import { useRoute } from './useRoute.ts';
@@ -14,7 +14,6 @@ export function App() {
       <header className={`app-header${compact && route !== 'licenses' ? ' compact' : ''}`}>
         <h1>
           <a href="#/">
-            <Logo />
             <Wordmark />
           </a>
         </h1>
