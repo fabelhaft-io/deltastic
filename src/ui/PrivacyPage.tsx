@@ -76,8 +76,9 @@ export function PrivacyPage() {
 
         <h4>Links to other websites</h4>
         <p>
-          The page links to the project on GitHub. Only if you follow such a link does the privacy policy of that
-          provider apply.
+          The page links to the project on GitHub and to our page on Ko-fi, where you can support the project. These are
+          plain links: nothing is loaded from these providers until you follow one. Only then does the privacy policy of
+          that provider apply - for a payment on Ko-fi, that of Ko-fi and of the payment service you choose there.
         </p>
 
         <h4>Your rights</h4>
@@ -156,8 +157,10 @@ export function PrivacyPage() {
 
         <h4>Links zu anderen Websites</h4>
         <p>
-          Die Seite verlinkt auf das Projekt bei GitHub. Erst wenn Sie einem solchen Link folgen, gelten die
-          Datenschutzbestimmungen des jeweiligen Anbieters.
+          Die Seite verlinkt auf das Projekt bei GitHub und auf unsere Seite bei Ko-fi, über die Sie das Projekt
+          unterstützen können. Es sind einfache Links: Von diesen Anbietern wird nichts geladen, solange Sie keinem
+          davon folgen. Erst dann gelten die Datenschutzbestimmungen des jeweiligen Anbieters - bei einer Zahlung über
+          Ko-fi die von Ko-fi und des dort gewählten Zahlungsdienstes.
         </p>
 
         <h4>Ihre Rechte</h4>

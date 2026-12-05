@@ -5,6 +5,7 @@ import { ComparePage } from './ComparePage.tsx';
 import { ImprintPage } from './ImprintPage.tsx';
 import { LicensesPage } from './LicensesPage.tsx';
 import { OFFICIAL } from './official.ts';
+import { OPERATOR_SUPPORT } from './Operator.tsx';
 import { PrivacyPage } from './PrivacyPage.tsx';
 import { setTheme } from './theme.ts';
 import { useColorScheme } from './useColorScheme.ts';
@@ -71,7 +72,7 @@ export function App() {
         <a className="quiet" href="#/licenses">
           Licenses
         </a>
-        {/* the operator's own pages: only in the official build (`official.ts`) */}
+        {/* the operator's own pages and support link: only in the official build (`official.ts`) */}
         {OFFICIAL && (
           <>
             <a className="quiet" href="#/imprint">
@@ -79,6 +80,10 @@ export function App() {
             </a>
             <a className="quiet" href="#/privacy">
               Privacy
+            </a>
+            <a className="quiet" href={OPERATOR_SUPPORT} target="_blank" rel="noopener noreferrer">
+              Buy me a coffee <span aria-hidden="true">☕</span>
+              <span className="visually-hidden"> (opens in a new tab)</span>
             </a>
           </>
         )}
