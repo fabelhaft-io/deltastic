@@ -5,6 +5,8 @@ not just which lines differ, but which keys, elements and cells.
 
 deltastic is free and open source. If it saves you time, you can [buy me a coffee on Ko-fi](https://ko-fi.com/lucasbrandenburg) ☕
 
+You don't need to install anything, just open the [hosted version](https://fabelhaft-io.github.io/deltastic/ ) in your browser.
+
 ## Why
 
 Line-based diff tools are great for code, but on structured data they produce noise: a JSON object with its keys
