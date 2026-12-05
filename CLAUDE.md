@@ -488,7 +488,9 @@ Rules:
 - **Empty page**: `Welcome` in `ComparePage` says what the tool does and offers three synthetic examples
   (`ui/examples.ts`: text, JSON with a +5 % pattern, re-sorted CSV); it disappears once a side has input.
 - **Motion**: short colour transitions on controls, none under `prefers-reduced-motion`. Focus is a visible ring
-  (`:focus-visible`) on everything.
+  (`:focus-visible`) on everything except text fields: they have a single border instead, `--accent` on hover and
+  doubled (border + inset ring) while focused, so no second line appears around them. The file slots use the same
+  `--space-3` between label row, box and buttons as around them.
 
 ## Limits & performance
 
