@@ -34,7 +34,7 @@ const CELL_CLASS: Record<number, string> = {
 
 /**
  * The merged table as a grid: B's rows and columns, with what only A has in between. Changed cells show the new
- * value with the old one, added rows / columns in blue, removed ones in orange. Windowed in both directions; unchanged
+ * value with the old one, added rows / columns in blue, removed ones in red. Windowed in both directions; unchanged
  * rows are folded around the changes unless "all rows" is chosen.
  */
 export function TableDiffView({ client, columns, current, onSelect }: TableDiffViewProps) {

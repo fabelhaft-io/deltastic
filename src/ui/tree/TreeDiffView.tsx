@@ -9,7 +9,7 @@ import { usePages, useWindowedList } from '../text/useWindowedList.ts';
 import { SIGNS } from './kinds.ts';
 
 /** Must match `.tree-row` height in styles.css. */
-const ROW_HEIGHT = 22;
+const ROW_HEIGHT = 24;
 const INDENT = 18;
 
 interface TreeDiffViewProps {

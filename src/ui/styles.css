@@ -8,20 +8,21 @@
   --surface: #f6f8fa;
   --accent: #1f5fa8;
   --accent-fg: #ffffff;
-  /* colour-blind safe change colours: blue / orange, never green / red alone */
+  /* colour-blind safe change colours: blue / red-pink (they differ for every common colour blindness), never
+     green / red, and never by colour alone */
   --same: #1f5fa8;
-  --changed: #9a4c00;
+  --changed: #c00043;
   --error: #a40e26;
-  /* diff sides: A (original) orange, B (changed) blue */
-  --changed-a: #9a4c00;
+  /* diff sides: A (original) red-pink, B (changed) blue */
+  --changed-a: #c00043;
   --changed-b: #1f5fa8;
   /* line / cell backgrounds (the change colours as text keep 4.5:1 on them); words and values: stronger */
-  --bg-a: #fbe3c8;
+  --bg-a: #ffe0ea;
   --bg-b: #d8e8fa;
-  --word-a: #f5c58a;
+  --word-a: #ffb3c9;
   --word-b: #a9cbf2;
-  /* the wordmark: magenta, apart from the change colours */
-  --brand: #c2187a;
+  /* the wordmark (large bold text: 3:1 is enough, #ff0059 has 3.9:1 on white) */
+  --brand: #ff0059;
   --ruler-window: rgba(87, 96, 106, 0.22);
   --hit: #ffe066;
   --hit-current: #ffb000;
@@ -68,15 +69,14 @@
     --accent: #4c8ed9;
     --accent-fg: #0d1117;
     --same: #6ca4e8;
-    --changed: #f0a040;
+    --changed: #ff7aa6;
     --error: #ff7b72;
-    --changed-a: #f0a040;
+    --changed-a: #ff7aa6;
     --changed-b: #6ca4e8;
-    --bg-a: #4a300e;
+    --bg-a: #47101f;
     --bg-b: #12365e;
-    --word-a: #7a4a10;
+    --word-a: #8a1035;
     --word-b: #1f5596;
-    --brand: #ff5cc8;
     --ruler-window: rgba(141, 150, 160, 0.25);
     --hit: #6b5a00;
     --hit-current: #a87400;
@@ -1136,8 +1136,8 @@ button.change-row:hover {
   display: flex;
   align-items: center;
   gap: 0.75ch;
-  height: 22px; /* ROW_HEIGHT in TreeDiffView.tsx */
-  line-height: 22px;
+  height: 24px; /* ROW_HEIGHT in TreeDiffView.tsx */
+  line-height: 24px;
   box-sizing: border-box;
   padding-right: 1ch;
   white-space: pre;
@@ -1207,6 +1207,8 @@ button.change-row:hover {
 .tree-row .value {
   overflow: hidden;
   text-overflow: ellipsis;
+  /* lower than the row, so the values of neighbouring rows keep a gap */
+  line-height: 19px;
   padding: 0 0.5ch;
   border-radius: 0.2rem;
 }

@@ -56,7 +56,7 @@ export function Ruler({ load, layout, height, first, visibleRows, onJump }: Rule
     context.clearRect(0, 0, WIDTH, height);
 
     const css = getComputedStyle(canvas);
-    const colorA = css.getPropertyValue('--changed-a').trim() || '#a35200';
+    const colorA = css.getPropertyValue('--changed-a').trim() || '#c00043';
     const colorB = css.getPropertyValue('--changed-b').trim() || '#1f5fa8';
     const colorWindow = css.getPropertyValue('--ruler-window').trim() || 'rgba(127,127,127,0.25)';
 

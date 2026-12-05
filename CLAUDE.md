@@ -413,7 +413,7 @@ Rules:
   below it (`treeSelect`, ids from `PATH_SELECTION` = 2^20 in `handlers.ts`, one per path) and the patterns to the
   groups below it; a column (statistics, heatmap) chooses its group. Clearing the chip clears the selection.
 - Canvas rendering for anything with many elements (no SVG / DOM node per change).
-- **Colour-blind safe** palette (blue / orange, not green / red) and the kind of change is always also shown as a
+- **Colour-blind safe** palette (blue / red-pink, not green / red) and the kind of change is always also shown as a
   symbol (`+ - ~ ↕`), never by colour alone.
 
 ### Accessibility
@@ -421,7 +421,7 @@ Rules:
 - **Checked by axe** (`e2e/accessibility.spec.ts`, WCAG 2.1 A / AA): the start page, every kind of result (text,
   tree, table, Excel with tabs) and the licenses page, in light and dark mode. A new view or state gets a case
   there. The start page and an example result are also checked at phone width. Text colours keep 4.5:1 on every
-  background they appear on (the orange is `#9a4c00` in light mode for that reason). The check waits until
+  background they appear on (the red of side A is `#c00043` in light mode, `#ff7aa6` in dark mode, for that reason). The check waits until
   running transitions end, so it sees the final colours.
 - **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
   view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
@@ -440,10 +440,10 @@ Rules:
   `--accent-hover`, `--brand`, the change colours), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii
   `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark
   mode only overrides colours.
-- **Brand**: the wordmark is "deltastic" with "delta" in magenta (`--brand`: `#c2187a` light, `#ff5cc8` dark, 4.5:1
-  on the page) - deliberately not orange or blue, so it never reads as a change - with no icon in the header.
-  System fonts only. `docs/logo.svg` is the same wordmark with fixed colours; the favicon a delta outline in
-  `#c2187a`.
+- **Brand**: the wordmark is "deltastic" with "delta" in `#ff0059` (`--brand`, both modes; large bold text, so
+  3:1 suffices - it has 3.9:1 on white), no icon in the header. Side A uses the same hue (`--changed-a` and its
+  backgrounds are darker / lighter shades of it). System fonts only. `docs/logo.svg` is the same wordmark with
+  fixed colours; the favicon a delta outline in `#ff0059`.
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
   `--word-b` for changed words and the values in the change tree. `--changed-a` / `--changed-b` as text keep 4.5:1
   on both backgrounds - check that (axe) when touching any of them.

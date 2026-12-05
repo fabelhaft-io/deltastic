@@ -24,7 +24,7 @@ interface TableHeatmapProps {
 
 /**
  * Where the changes are: the merged rows from top to bottom (downsampled into buckets), one column per table
- * column, darker where more cells changed; the strips on the left show removed (orange) and added (blue) rows.
+ * column, darker where more cells changed; the strips on the left show removed (red) and added (blue) rows.
  */
 export function TableHeatmap({ client, columns, onSelectColumn }: TableHeatmapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
