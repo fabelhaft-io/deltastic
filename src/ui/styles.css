@@ -254,13 +254,14 @@ button.link:not(:disabled):hover {
 }
 
 .app-header h1,
-.app-header .tagline {
+.app-header .tagline,
+.app-header .privacy {
   grid-column: 1;
 }
 
 .app-header .theme-toggle {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  grid-row: 1 / span 3;
   align-self: start;
 }
 
@@ -296,6 +297,17 @@ button.link:not(:disabled):hover {
 .app-header.compact .tagline {
   margin-top: 0;
   font-size: var(--text-m);
+}
+
+/* the privacy promise, right under the tagline */
+.privacy {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-s);
+}
+
+.app-header.compact .privacy {
+  margin-top: 0;
 }
 
 main {
@@ -548,13 +560,13 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   padding-top: 1rem;
 }
 
-/* the source code: written out, in the footer's grey; the text colour (white in dark mode) under the pointer */
-.app-footer .repo {
+/* footer links (repository, licenses): in the footer's grey; the text colour (white in dark mode) under the pointer */
+.app-footer .quiet {
   color: var(--muted);
   text-decoration: none;
 }
 
-.app-footer .repo:hover {
+.app-footer .quiet:hover {
   color: var(--fg);
 }
 

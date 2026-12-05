@@ -34,6 +34,7 @@ export function App() {
           </a>
         </h1>
         <p className="tagline">Compare text and files - line by line, word by word, and by structure.</p>
+        <p className="privacy">Your files never leave this browser.</p>
         <button
           type="button"
           className="theme-toggle"
@@ -48,10 +49,11 @@ export function App() {
       <main>{route === 'licenses' ? <LicensesPage /> : <ComparePage key={session} onResultShown={setCompact} />}</main>
 
       <footer className="app-footer">
-        <span>Your files never leave this browser.</span>
-        <a href="#/licenses">Licenses</a>
-        <a className="repo" href="https://github.com/fabelhaft-io/deltastic">
+        <a className="quiet" href="https://github.com/fabelhaft-io/deltastic">
           github.com/fabelhaft-io/deltastic
+        </a>
+        <a className="quiet" href="#/licenses">
+          Licenses
         </a>
       </footer>
     </div>
