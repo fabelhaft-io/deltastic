@@ -3,7 +3,15 @@ import { MemoryLines } from '../../formats/text/source.ts';
 import { immediateContext } from '../../model/task.ts';
 import type { DiffBlock } from '../sequence.ts';
 import { statsOf } from './compare.ts';
-import { Line, PAIRING_BUDGET, pairSimilarLines, similarity, SIMILAR, type PairingBudget } from './pairing.ts';
+import {
+  Line,
+  PAIRING_BUDGET,
+  pairSimilarLines,
+  similarity,
+  SIMILAR,
+  SPLIT_MAX,
+  type PairingBudget,
+} from './pairing.ts';
 
 const alike = (a: string, b: string) => similarity(new Line(a), new Line(b));
 
@@ -20,6 +28,10 @@ async function pair(
   const block: DiffBlock = { kind: 'replace', aStart: 0, aEnd: a.length, bStart: 0, bEnd: b.length };
   return describeBlocks(await pairSimilarLines([block], new MemoryLines(a), new MemoryLines(b), ctx, budget));
 }
+
+/** `count` modified lines from `a`, `b` on, one block each. */
+const pairs = (a: number, b: number, count: number) =>
+  Array.from({ length: count }, (_, k) => `replace ${a + k}-${a + k + 1} ${b + k}-${b + k + 1}`);
 
 /** Random lines of `length` characters (a fixed seed): unrelated to each other. */
 function randomLines(count: number, length: number, seed: number): string[] {
@@ -54,8 +66,11 @@ describe('similarity of lines', () => {
 });
 
 describe('pairing the lines of replaced blocks', () => {
-  it('keeps edited lines paired', async () => {
-    expect(await pair(['price = 1', 'name = a'], ['price = 2', 'name = b'])).toEqual(['replace 0-2 0-2']);
+  it('keeps edited lines paired, each a change of its own', async () => {
+    expect(await pair(['price = 1', 'name = a'], ['price = 2', 'name = b'])).toEqual([
+      'replace 0-1 0-1',
+      'replace 1-2 1-2',
+    ]);
   });
 
   it('keeps a single changed line paired, however different', async () => {
@@ -72,7 +87,8 @@ describe('pairing the lines of replaced blocks', () => {
   it('aligns by similarity: a line inserted first does not shift the pairs', async () => {
     expect(await pair(['price = 1', 'name = a'], ['# a new comment', 'price = 2', 'name = b'])).toEqual([
       'insert 0-0 0-1',
-      'replace 0-2 1-3',
+      'replace 0-1 1-2',
+      'replace 1-2 2-3',
     ]);
     expect(await pair(['price = 1', 'old line here', 'name = a'], ['price = 2', 'name = b'])).toEqual([
       'replace 0-1 0-1',
@@ -84,9 +100,22 @@ describe('pairing the lines of replaced blocks', () => {
   it('judges large blocks as a whole from a sample', async () => {
     const records = (n: number, value: string) => Array.from({ length: n }, (_, i) => `record ${i}: ${value}`);
     const numbers = (n: number) => Array.from({ length: n }, (_, i) => String(i * 7919));
-    expect(await pair(records(300, 'old'), records(400, 'new'))).toEqual(['replace 0-300 0-400']);
+    // alike: paired by position, the lines left over added
+    expect(await pair(records(300, 'old'), records(400, 'new'))).toEqual([
+      ...pairs(0, 0, 300),
+      'insert 300-300 300-400',
+    ]);
     const unrelated = await pair(records(300, 'old'), numbers(4000));
     expect(unrelated).toEqual(['delete 0-300 0-0', 'insert 300-300 0-4000']);
+  });
+
+  it('keeps a block of more pairs than are split as one block', async () => {
+    const records = (n: number, value: string) => Array.from({ length: n }, (_, i) => `record ${i}: ${value}`);
+    const limit = SPLIT_MAX;
+    expect(await pair(records(limit, 'old'), records(limit, 'new'))).toHaveLength(limit);
+    expect(await pair(records(limit + 1, 'old'), records(limit + 2, 'new'))).toEqual([
+      `replace 0-${limit + 1} 0-${limit + 2}`,
+    ]);
   });
 
   it('leaves other blocks as they are, and the stats count what is paired', async () => {
@@ -129,7 +158,7 @@ describe('the work budget of pairing', () => {
   // 49 random lines; B has a new first line and the others edited in the middle: aligned, the edited lines pair up
   const a = randomLines(49, 200, 1);
   const b = [...randomLines(1, 200, 2), ...a.map((line) => `${line.slice(0, 100)}X${line.slice(101)}`)];
-  const aligned = ['insert 0-0 0-1', 'replace 0-49 1-50'];
+  const aligned = ['insert 0-0 0-1', ...pairs(0, 1, 49)];
 
   it('aligns while there is work left, and checkpoints by work done, also inside a block', async () => {
     let checkpoints = 0;
@@ -147,14 +176,17 @@ describe('the work budget of pairing', () => {
     ]);
   });
 
-  it('keeps blocks as they are once all work is used up', async () => {
-    expect(await pair(a, b, immediateContext(), { align: 0, total: 0 })).toEqual(['replace 0-49 0-50']);
+  it('pairs the lines of the remaining blocks by position once all work is used up', async () => {
+    expect(await pair(a, b, immediateContext(), { align: 0, total: 0 })).toEqual([
+      ...pairs(0, 0, 49),
+      'insert 49-49 49-50',
+    ]);
     expect(
       await pair(['price = 1', 'name = a'], ['# new', 'price = 2', 'name = b'], immediateContext(), {
         align: 0,
         total: 0,
       }),
-    ).toEqual(['replace 0-2 0-3']);
+    ).toEqual(['replace 0-1 0-1', 'replace 1-2 1-2', 'insert 2-2 2-3']);
   });
 
   it('profiles only the ends of a long line, as a copy', () => {

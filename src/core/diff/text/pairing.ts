@@ -17,6 +17,10 @@ import type { DiffBlock } from '../sequence.ts';
  *   paired by position: mostly similar - kept as they are; else removed and added
  * - once the whole work budget is used up, the remaining blocks are kept as they are (paired by position)
  *
+ * Then every modified line is a change of its own: a replaced block becomes one block per pair (`splitPairs`), and
+ * what is left over on the longer side (paired by position) is removed or added. Only blocks of more than
+ * `SPLIT_MAX` pairs stay one block, so a huge block doesn't become millions of changes.
+ *
  * The budget counts work, not line pairs: about one step per character compared (`Work`), so blocks of long lines
  * use it up sooner, and the worst case stays at a few seconds. Checkpoints follow the work done, too.
  *
@@ -46,6 +50,8 @@ const CHECKPOINT_WORK = 500_000;
 const BLOCK_WORK = 128;
 /** ...and of each line read and profiled for it, besides its characters. */
 const LINE_WORK = 32;
+/** Replaced blocks up to this many pairs become one block per pair. */
+export const SPLIT_MAX = 2000;
 /** Line pairs sampled from a large block. */
 const SAMPLES = 64;
 /** Characters of a line that count: the first and last half of this (long lines differ in their ends, too). */
@@ -248,7 +254,7 @@ export async function pairSimilarLines(
         break;
     }
     for (const part of parts ?? [block]) {
-      result.push(part);
+      splitPairs(part, result);
     }
     work.done++;
     if (work.due) {
@@ -467,6 +473,30 @@ function blocksOf(block: DiffBlock, pairs: Array<[number, number]>): DiffBlock[]
   }
   gap(block.aEnd - block.aStart, block.bEnd - block.bStart);
   return result;
+}
+
+/**
+ * A replaced block as one block per pair (by position), into `result`; lines left over on the longer side are
+ * removed or added. Other blocks, and replaced blocks of more than `SPLIT_MAX` pairs, are pushed as they are.
+ */
+function splitPairs(block: DiffBlock, result: DiffBlock[]): void {
+  const paired = Math.min(block.aEnd - block.aStart, block.bEnd - block.bStart);
+  if (block.kind !== 'replace' || paired > SPLIT_MAX) {
+    result.push(block);
+    return;
+  }
+  for (let k = 0; k < paired; k++) {
+    const aStart = block.aStart + k;
+    const bStart = block.bStart + k;
+    result.push({ kind: 'replace', aStart, aEnd: aStart + 1, bStart, bEnd: bStart + 1 });
+  }
+  const aStart = block.aStart + paired;
+  const bStart = block.bStart + paired;
+  if (block.aEnd > aStart) {
+    result.push({ kind: 'delete', aStart, aEnd: block.aEnd, bStart, bEnd: bStart });
+  } else if (block.bEnd > bStart) {
+    result.push({ kind: 'insert', aStart, aEnd: aStart, bStart, bEnd: block.bEnd });
+  }
 }
 
 /** A large block, judged from a sample of its lines paired by position: kept, or removed and added as a whole. */

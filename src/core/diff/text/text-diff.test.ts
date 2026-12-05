@@ -47,7 +47,8 @@ describe('compareTextFiles', () => {
 
   it('ignores line endings by default but can compare them', async () => {
     expect((await compare('a\r\nb\r\n', 'a\nb')).summary.stats.changes).toBe(0);
-    expect((await compare('a\r\nb\r\n', 'a\nb', { ignoreLineEndings: false })).summary.stats.changes).toBe(1);
+    // both lines differ, each a change of its own
+    expect((await compare('a\r\nb\r\n', 'a\nb', { ignoreLineEndings: false })).summary.stats.changes).toBe(2);
   });
 
   it('applies whitespace and case options', async () => {
@@ -104,7 +105,18 @@ describe('TextLayout', () => {
       '- b | ·',
       '= y | y',
     ]);
-    // a replaced block with more lines on one side (as large blocks stay), laid out
+    // consecutive modified lines are changes of their own: unified shows old / new line by line
+    const consecutive = await compare('x\nprice = 1\nname = a\ny\n', 'x\nprice = 2\nname = b\ny\n');
+    expect(consecutive.summary.stats).toEqual({ added: 0, removed: 0, modified: 2, changes: 2 });
+    expect(render(await layout(consecutive, { context: Infinity, mode: 'unified' }).rows(0, 10))).toEqual([
+      '= x | x',
+      '~ price = 1 | ·',
+      '~ · | price = 2',
+      '~ name = a | ·',
+      '~ · | name = b',
+      '= y | y',
+    ]);
+    // a replaced block with more lines on one side (as blocks of more than SPLIT_MAX pairs stay), laid out
     const comparison = {
       ...paired,
       blocks: [

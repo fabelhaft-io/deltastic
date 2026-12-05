@@ -5,6 +5,7 @@ import { immediateContext } from '../../model/task.ts';
 import { ChangeList, compactParts } from './changes.ts';
 import { compareTextFiles, DEFAULT_TEXT_DIFF_OPTIONS } from './compare.ts';
 import { TextLayout, type LayoutOptions } from './layout.ts';
+import { SPLIT_MAX } from './pairing.ts';
 import { TextSearch } from './search.ts';
 
 function textFile(text: string): TextFile {
@@ -80,16 +81,22 @@ describe('TextSearch', () => {
   });
 
   it('orders the hits of a replaced block by view mode', async () => {
-    // similar lines, so they are paired
-    const comparison = await compare('start\nx1 abc\nx2 abc\nend\n', 'start\nx y1 abc\nx y2 abc\nend\n');
-    const search = await TextSearch.run(comparison, 'x', true, immediateContext());
-    const order = (mode: 'split' | 'unified') =>
+    const order = (search: TextSearch, mode: 'split' | 'unified') =>
       [0, 1, 2, 3].map((i) => {
         const hit = search.hit(i, mode);
-        return `${hit?.side}${hit?.offset}`;
+        return `${hit?.block}${hit?.side}${hit?.offset}`;
       });
-    expect(order('split')).toEqual(['a0', 'b0', 'a1', 'b1']);
-    expect(order('unified')).toEqual(['a0', 'a1', 'b0', 'b1']);
+    // similar lines, so they are paired - each pair a block of its own, in the same order in both modes
+    const small = await compare('start\nx1 abc\nx2 abc\nend\n', 'start\nx y1 abc\nx y2 abc\nend\n');
+    const smallSearch = await TextSearch.run(small, 'x', true, immediateContext());
+    expect(order(smallSearch, 'split')).toEqual(['1a0', '1b0', '2a0', '2b0']);
+    expect(order(smallSearch, 'unified')).toEqual(['1a0', '1b0', '2a0', '2b0']);
+    // a block of more pairs than are split stays one block: split pairs its lines, unified shows A, then B
+    const lines = (prefix: string) => Array.from({ length: SPLIT_MAX + 1 }, (_, i) => `${prefix}${i} abc`).join('\n');
+    const large = await compare(`start\n${lines('x')}\nend\n`, `start\n${lines('x y')}\nend\n`);
+    const largeSearch = await TextSearch.run(large, 'x', true, immediateContext());
+    expect(order(largeSearch, 'split')).toEqual(['1a0', '1b0', '1a1', '1b1']);
+    expect(order(largeSearch, 'unified')).toEqual(['1a0', '1a1', '1a2', '1a3']);
   });
 
   it('finds the next and previous hit from a position', async () => {

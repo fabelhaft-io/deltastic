@@ -77,7 +77,12 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
     showed as hundreds of thousands of "modified" lines. Cost (Node, 4 M lines, 400k blocks of two lines, one edited
     and one rewritten): ~2.3 s in memory, ~4.4 s in index mode (runs of blocks are read back with one read each).
     A work budget (about one step per character compared: 600 M for aligning, 750 M in all) caps the worst case at
-    ~4 s; after it, blocks stay paired by position. It checkpoints every 500k steps, also inside a block.
+    ~4 s; after it, blocks stay paired by position. It checkpoints every 500k steps, also inside a block. Last,
+    every modified line becomes a change of its own (`splitPairs`): a replace block is split into one 1 x 1 block
+    per pair, and what is left over on the longer side becomes a delete / insert block - so the change list, `n` /
+    `p` and the ruler step line by line, each with its own word-diff snippet, and unified shows old / new line by
+    line instead of all old, then all new lines. Runs of added or removed lines stay one change. Blocks of more
+    than `SPLIT_MAX` (2,000) pairs stay one block, so a huge block doesn't become millions of changes.
   - JSON5: **own lexer** (`core/reformat/json.ts`, shared by Reformat and the tree parser), not `json5`: it
     streams, keeps number literals exact and reports errors with line / column like the rest.
   - XML: **own tokenizer** (`core/reformat/xml.ts`, shared by Reformat, the tree parser and the Excel reader), not
