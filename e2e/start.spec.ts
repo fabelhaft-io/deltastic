@@ -57,3 +57,29 @@ test.describe('on a phone', () => {
     }
   });
 });
+
+test('the main button compares, and clears once the result shows the current inputs', async ({ page }) => {
+  await page.goto('./');
+  const main = page.locator('.actions button');
+  await expect(main).toHaveText('Compare');
+  await expect(main).toBeDisabled();
+  await page.getByTestId('welcome').getByRole('button', { name: 'Text', exact: true }).click();
+  await expect(page.getByTestId('diff-scroll')).toBeVisible();
+  await expect(main).toHaveText('Clear');
+
+  // changed input: the result is out of date, the button compares again
+  await page.getByLabel('Changed (B)').fill('something else\n');
+  await expect(main).toHaveText('Compare');
+  await main.click();
+  await expect(page.getByTestId('summary')).toContainText('removed');
+  await expect(main).toHaveText('Clear');
+
+  // clear: both sides and the result are gone, the empty page is back
+  await main.click();
+  await expect(page.getByTestId('welcome')).toBeVisible();
+  await expect(page.getByLabel('Original (A)')).toHaveValue('');
+  await expect(page.getByLabel('Changed (B)')).toHaveValue('');
+  await expect(page.getByTestId('summary')).toHaveCount(0);
+  await expect(main).toHaveText('Compare');
+  await expect(page.locator('.app-header')).not.toHaveClass(/compact/);
+});

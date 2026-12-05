@@ -75,5 +75,12 @@ export function useComparison() {
 
   const cancel = useCallback(() => clientRef.current?.terminate(), []);
 
-  return { state, start, cancel };
+  /** Back to no comparison: the worker (and the files it holds) is dropped. */
+  const reset = useCallback(() => {
+    clientRef.current?.terminate();
+    clientRef.current = null;
+    setState({ status: 'idle' });
+  }, []);
+
+  return { state, start, cancel, reset };
 }

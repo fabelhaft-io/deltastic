@@ -38,7 +38,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
   const [largeWarning, setLargeWarning] = useState<string | null>(null);
   // Excel: the sheet shown last, shown again when the same files are compared again (e.g. with other options)
   const [sheet, setSheet] = useState<string | null>(null);
-  const { state, start, cancel } = useComparison();
+  const { state, start, cancel, reset } = useComparison();
   // the inputs of the last comparison: changing settings re-runs it, changing inputs waits for "Compare"
   const lastRun = useRef<{ a: Input; b: Input } | null>(null);
   const running = state.status === 'running';
@@ -85,6 +85,23 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
     run(inputA, inputB, settings, true);
   }
 
+  /** Both sides and the result cleared: back to the empty page (the options stay). */
+  function clearAll() {
+    reset();
+    lastRun.current = null;
+    setSlotA(EMPTY_SLOT);
+    setSlotB(EMPTY_SLOT);
+    setSheet(null);
+    setLargeWarning(null);
+  }
+
+  // the result shows exactly these inputs: the main button clears instead of comparing the same again
+  const shownCurrent =
+    state.status === 'done' &&
+    lastRun.current !== null &&
+    sameInput(lastRun.current.a, a) &&
+    sameInput(lastRun.current.b, b);
+
   function changeSettings(next: CompareSettings) {
     setSettings(next);
     rerunIfShown(a, b, next);
@@ -111,26 +128,27 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
         <FileSlot label="Changed (B)" side="B" slot={slotB} onChange={setSlotB} />
       </section>
 
-      {state.status === 'idle' && !a && !b && <Welcome onExample={tryExample} />}
-
-      <OptionsBar settings={settings} onChange={changeSettings} />
-
       <div className="actions">
-        <button
-          type="button"
-          disabled={!a || !b || running}
-          onClick={() => {
-            setSheet(null);
-            if (a && b) {
-              run(a, b, settings, false);
-            }
-          }}
-        >
-          Compare
-        </button>
-        {running && (
+        {running ? (
           <button type="button" className="secondary" onClick={cancel}>
             Cancel
+          </button>
+        ) : shownCurrent ? (
+          <button type="button" className="secondary" title="Clear both sides and the result" onClick={clearAll}>
+            Clear
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={!a || !b}
+            onClick={() => {
+              setSheet(null);
+              if (a && b) {
+                run(a, b, settings, false);
+              }
+            }}
+          >
+            Compare
           </button>
         )}
       </div>
@@ -146,6 +164,10 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
           </button>
         </div>
       )}
+
+      {state.status === 'idle' && !a && !b && <Welcome onExample={tryExample} />}
+
+      <OptionsBar settings={settings} onChange={changeSettings} />
 
       <section className="status" aria-live="polite" data-testid="status">
         {state.status === 'running' && <Running progress={state.progress} />}

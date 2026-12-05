@@ -452,8 +452,10 @@ Rules:
   and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
   needs the same.
-- **Layout**: a top-to-bottom flow (header, slots, options, Compare, result); the header gets compact once a result
-  is shown (`onResultShown`). One breakpoint, `max-width: 40rem`: slots stack (the swap icon turns), the toolbars
+- **Layout**: a top-to-bottom flow (header, slots, one full-width main button, empty page or options, result); the
+  header gets compact once a result is shown (`onResultShown`). The main button is "Compare", "Cancel" while a
+  comparison runs, and "Clear" (both sides and the result, back to the empty page; the options stay) while the
+  result shows exactly the current inputs - editing a side turns it back into "Compare". One breakpoint, `max-width: 40rem`: slots stack (the swap icon turns), the toolbars
   wrap. No page scrolls sideways on a phone (`e2e/start.spec.ts`): wide content lives in its own scroll region,
   and a scroll region that holds `.visually-hidden` text is `position: relative` (otherwise the absolutely
   positioned text escapes it and widens the page).

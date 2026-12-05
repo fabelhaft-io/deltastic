@@ -363,9 +363,12 @@ button.link {
 
 .actions {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-4) 0;
+  margin-top: var(--space-4);
+}
+
+/* the one main button below the inputs (Compare, Cancel while running, Clear once the result is shown) */
+.actions button {
+  flex: 1;
 }
 
 /* buttons: primary (no class), secondary, link, chip, segmented - each sized from the tokens */
@@ -458,7 +461,11 @@ button.link:not(:disabled):hover {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
   gap: var(--space-3);
-  margin-top: var(--space-4);
+  margin: var(--space-4) 0;
+}
+
+.actions + .warning {
+  margin-top: var(--space-3);
 }
 
 .options legend {
