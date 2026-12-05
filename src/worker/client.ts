@@ -44,15 +44,30 @@ interface Pending {
   onProgress: ((progress: Progress) => void) | undefined;
 }
 
+export interface ClientOptions {
+  /** The worker crashed (an uncaught error, out of memory): it is stopped, and every request fails from now on. */
+  onCrash?: (message: string) => void;
+}
+
 /** The UI side of the protocol: typed requests as promises, progress callbacks, cancel and terminate. */
-export function createClient<M extends { [K in keyof M]: RequestSpec }>(worker: WorkerLike): WorkerClient<M> {
+export function createClient<M extends { [K in keyof M]: RequestSpec }>(
+  worker: WorkerLike,
+  { onCrash }: ClientOptions = {},
+): WorkerClient<M> {
   let nextId = 1;
-  let terminated = false;
+  // why requests fail from now on; null while the worker runs
+  let stopped: RequestError | null = null;
   const pending = new Map<number, Pending>();
 
   worker.addEventListener('message', (event: MessageEvent<WorkerMessage>) => receive(event.data));
+  // a crashed worker may be in any state (or still hold the memory it ran out of): stop it, so nothing waits on it
   worker.addEventListener('error', (event: ErrorEvent) => {
-    failAll('crashed', event.message || 'the worker crashed');
+    if (stopped) {
+      return;
+    }
+    const message = event.message || 'the worker crashed';
+    stop('crashed', message);
+    onCrash?.(message);
   });
 
   function receive(message: WorkerMessage): void {
@@ -75,7 +90,10 @@ export function createClient<M extends { [K in keyof M]: RequestSpec }>(worker: 
     }
   }
 
-  function failAll(code: ErrorCode, message: string): void {
+  /** Stops the worker; pending and later requests reject with this code. */
+  function stop(code: ErrorCode, message: string): void {
+    stopped = new RequestError(code, message);
+    worker.terminate();
     const entries = [...pending.values()];
     pending.clear();
     for (const entry of entries) {
@@ -89,8 +107,8 @@ export function createClient<M extends { [K in keyof M]: RequestSpec }>(worker: 
 
   return {
     request(type, params, options = {}) {
-      if (terminated) {
-        return Promise.reject(new RequestError('cancelled', 'the worker was terminated'));
+      if (stopped) {
+        return Promise.reject(new RequestError(stopped.code, stopped.message));
       }
       const id = nextId++;
       return new Promise((resolve, reject) => {
@@ -118,9 +136,9 @@ export function createClient<M extends { [K in keyof M]: RequestSpec }>(worker: 
     },
 
     terminate() {
-      terminated = true;
-      worker.terminate();
-      failAll('cancelled', 'the worker was terminated');
+      if (!stopped) {
+        stop('cancelled', 'the worker was terminated');
+      }
     },
   };
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MoonIcon, SunIcon } from './brand/icons.tsx';
 import { Wordmark } from './brand/Wordmark.tsx';
 import { ComparePage } from './ComparePage.tsx';
@@ -15,6 +15,7 @@ export function App() {
   const [session, setSession] = useState(0);
   const theme = useColorScheme();
   const other = theme === 'dark' ? 'light' : 'dark';
+  useEffect(guardFileDrops, []);
 
   return (
     <div className="app">
@@ -60,4 +61,32 @@ export function App() {
       </footer>
     </div>
   );
+}
+
+/**
+ * A file dropped beside the drop zones (the file slots) would make the browser open it - leaving the app and the
+ * comparison. Outside them, file drags show "no drop" and drops are ignored. The slots handle their drags first
+ * (React listens at the root, below the window) and cancel the event themselves, which this leaves alone.
+ */
+function guardFileDrops() {
+  const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+  const dragOver = (event: DragEvent) => {
+    if (hasFiles(event) && !event.defaultPrevented) {
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'none';
+      }
+    }
+  };
+  const drop = (event: DragEvent) => {
+    if (hasFiles(event)) {
+      event.preventDefault();
+    }
+  };
+  window.addEventListener('dragover', dragOver);
+  window.addEventListener('drop', drop);
+  return () => {
+    window.removeEventListener('dragover', dragOver);
+    window.removeEventListener('drop', drop);
+  };
 }

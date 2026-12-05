@@ -6,6 +6,7 @@ import { immediateContext } from '../core/model/task.ts';
 import { createHandlers } from './handlers.ts';
 import { StaleError, unwrapTransfer, type WithTransfer } from './protocol.ts';
 import { LIMITS } from '../core/limits.ts';
+import { writeWorkbook } from '../core/formats/xlsx/write.ts';
 
 const ctx = immediateContext();
 const settings = {
@@ -167,6 +168,63 @@ describe('structural comparison', () => {
     expect(result.kind).toBe('text');
   });
 
+  it('compares the formulas of workbooks compared as text too, if asked to', async () => {
+    const a = await writeWorkbook([
+      {
+        name: 'S',
+        rows: [
+          ['x', 'y'],
+          [1, { formula: 'A2*2', value: 2 }],
+        ],
+      },
+    ]);
+    const b = await writeWorkbook([
+      {
+        name: 'S',
+        rows: [
+          ['x', 'y'],
+          [1, { formula: 'A2+1', value: 2 }],
+        ],
+      },
+    ]);
+    const run = async (enabled: boolean, formulas: boolean) =>
+      value(
+        createHandlers().compare.run(
+          {
+            ...settings,
+            structure: { ...settings.structure, enabled, table: { ...settings.structure.table, formulas } },
+            names: { a: 'a.xlsx', b: 'b.xlsx' },
+            a,
+            b,
+          },
+          immediateContext(),
+        ),
+      );
+    // the same value, other formulas
+    expect(await run(false, false)).toMatchObject({ kind: 'text', summary: { stats: { changes: 0 } } });
+    expect(await run(false, true)).toMatchObject({ kind: 'text', summary: { stats: { changes: 1 } } });
+    expect(await run(true, true)).toMatchObject({ kind: 'table', summary: { changes: 1 } });
+  });
+
+  it('reads the files as the chosen format for the structure, also with Reformat off', async () => {
+    const json = (price: number) => JSON.stringify({ items: [{ id: 1, price }] }, null, 2);
+    for (const mode of ['off', 'auto'] as const) {
+      const result = await value(
+        createHandlers().compare.run(
+          {
+            ...settings,
+            reformat: { ...settings.reformat, mode, format: 'json' },
+            names: { a: 'a.txt', b: 'b.txt' },
+            a: new Blob([json(1)]),
+            b: new Blob([json(2)]),
+          },
+          immediateContext(),
+        ),
+      );
+      expect(result).toMatchObject({ kind: 'tree', summary: { stats: { changed: 1 } } });
+    }
+  });
+
   type TreeLimits = Record<keyof typeof LIMITS.tree, number>;
 
   /** Runs `body` with `LIMITS.tree` changed (the real limits need files of hundreds of MB). */
@@ -199,9 +257,9 @@ describe('structural comparison', () => {
   });
 
   it('compares JSON above the tree byte limit as text, and says why', async () => {
-    await withTreeLimits({ hardBytes: 100 }, async () => {
+    await withTreeLimits({ hardBytes: 1_000_000 }, async () => {
       // valid JSON, padded with whitespace past the limit
-      const large = new Blob(['{"a": 1}', new Uint8Array(101).fill(0x20)]);
+      const large = new Blob(['{"a": 1}', new Uint8Array(1_000_001).fill(0x20)]);
       const result = await value(
         createHandlers().compare.run(
           { ...settings, names: { a: 'a.json', b: 'b.json' }, a: large, b: new Blob(['{"a": 2}']) },
@@ -210,7 +268,7 @@ describe('structural comparison', () => {
       );
       expect(result).toMatchObject({
         kind: 'text',
-        structureError: expect.stringContaining('too large to compare by structure'),
+        structureError: 'the files are larger than 1 MB, too large to compare by structure in the browser',
       });
     });
   });

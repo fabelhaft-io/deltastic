@@ -121,4 +121,23 @@ describe('client', () => {
     worker.crash('out of memory');
     await expect(request).rejects.toMatchObject({ code: 'crashed', message: 'out of memory' });
   });
+
+  it('stops a crashed worker, says so once and rejects later requests instead of waiting for them', async () => {
+    const worker = new LoopbackWorker(slowHandlers as unknown as Handlers<{ [key: string]: RequestSpec }>);
+    const crashes: string[] = [];
+    const client = createClient<SlowRequests>(worker as unknown as WorkerLike, {
+      onCrash: (message) => crashes.push(message),
+    });
+
+    const request = client.request('slow', { chunks: 1_000 });
+    worker.crash('out of memory');
+    worker.crash('again');
+    await expect(request).rejects.toMatchObject({ code: 'crashed' });
+    expect(worker.terminated).toBe(true);
+    expect(crashes).toEqual(['out of memory']);
+    await expect(client.request('slow', { chunks: 1 })).rejects.toMatchObject({
+      code: 'crashed',
+      message: 'out of memory',
+    });
+  });
 });

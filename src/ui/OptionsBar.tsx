@@ -73,11 +73,12 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
             <option value="off">off</option>
           </select>
         </label>
-        <label>
+        {/* also what the structure comparison reads the files as: enabled while either uses it */}
+        <label title="What both files are - detected from their names and contents, or chosen here. Reformat and the comparison by structure both read the files as this format.">
           Format{' '}
           <select
             value={reformat.format}
-            disabled={reformatOff}
+            disabled={reformatOff && structureOff}
             onChange={(event) => setReformat({ format: event.target.value as 'auto' | TextFormat })}
           >
             <option value="auto">detect</option>

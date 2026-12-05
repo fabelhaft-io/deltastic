@@ -29,6 +29,10 @@ export interface CompareSettings {
   structure: StructureSettings;
 }
 
+function crashMessage(message: string): string {
+  return `the comparison stopped unexpectedly (${message}) - the files may be too large for this browser`;
+}
+
 /** Runs one comparison per fresh worker; starting a new one or cancelling terminates the previous worker. */
 export function useComparison() {
   const [state, setState] = useState<ComparisonState>({ status: 'idle' });
@@ -39,10 +43,14 @@ export function useComparison() {
 
   const start = useCallback((a: File, b: File, { options, reformat, structure }: CompareSettings) => {
     clientRef.current?.terminate();
-    const client = createClient<DeltasticRequests>(new DeltasticWorker());
-    clientRef.current = client;
     const run = ++runRef.current;
-    const isCurrent = () => clientRef.current === client;
+    // not replaced by a newer comparison, and not reset
+    const isCurrent = () => runRef.current === run && clientRef.current !== null;
+    // a crash also after the comparison (while a view loads its pages) replaces the result: nothing answers any more
+    const client = createClient<DeltasticRequests>(new DeltasticWorker(), {
+      onCrash: (message) => isCurrent() && setState({ status: 'failed', message: crashMessage(message) }),
+    });
+    clientRef.current = client;
 
     setState({ status: 'running', progress: null });
     client
@@ -63,10 +71,7 @@ export function useComparison() {
         if (error instanceof RequestError && error.code === 'cancelled') {
           setState({ status: 'cancelled' });
         } else if (error instanceof RequestError && error.code === 'crashed') {
-          setState({
-            status: 'failed',
-            message: `the comparison stopped unexpectedly (${error.message}) - the files may be too large for this browser`,
-          });
+          setState({ status: 'failed', message: crashMessage(error.message) });
         } else {
           setState({ status: 'failed', message: error instanceof Error ? error.message : String(error) });
         }

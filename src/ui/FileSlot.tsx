@@ -1,6 +1,6 @@
-import { useId, useState, type DragEvent } from 'react';
-import { formatBytes, formatNumber } from './format.ts';
-import type { Side, SlotState } from './inputs.ts';
+import { useId, useMemo, useState, type DragEvent } from 'react';
+import { formatBytes } from './format.ts';
+import { textInfo, type Side, type SlotState } from './inputs.ts';
 
 interface FileSlotProps {
   label: string;
@@ -19,6 +19,8 @@ export function FileSlot({ label, side, slot, onChange }: FileSlotProps) {
   const [dragOver, setDragOver] = useState(false);
   const { mode, file, text } = slot;
   const showFile = mode === 'file' && file !== null;
+  // counting lines and bytes takes ~40 ms for 30 MB of text: not again on every render (progress ticks re-render)
+  const info = useMemo(() => (text === '' ? '' : textInfo(text)), [text]);
 
   const chooseFile = (chosen: File) => onChange({ ...slot, mode: 'file', file: chosen });
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
@@ -46,7 +48,7 @@ export function FileSlot({ label, side, slot, onChange }: FileSlotProps) {
     >
       <div className="slot-header">
         <span className="slot-label">{label}</span>
-        <span className="file-info">{showFile ? formatBytes(file.size) : text === '' ? '' : textInfo(text)}</span>
+        <span className="file-info">{showFile ? formatBytes(file.size) : info}</span>
       </div>
 
       {showFile ? (
@@ -95,15 +97,4 @@ export function FileSlot({ label, side, slot, onChange }: FileSlotProps) {
       </div>
     </div>
   );
-}
-
-function textInfo(text: string): string {
-  let lines = 1;
-  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) {
-    lines++;
-  }
-  if (text.endsWith('\n')) {
-    lines--;
-  }
-  return `${formatNumber(lines)} ${lines === 1 ? 'line' : 'lines'} · ${formatBytes(new Blob([text]).size)}`;
 }

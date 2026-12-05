@@ -99,7 +99,8 @@ interface Plan {
   csvLayout: CsvLayout;
 }
 
-const LIMIT_MB = LIMITS.reformat.canonicalBytes / (1024 * 1024);
+/** In decimal megabytes, like every size the UI shows. */
+const LIMIT_MB = LIMITS.reformat.canonicalBytes / 1_000_000;
 
 /**
  * Decides whether and how both sides are reformatted. `delimitersDiffer`: both sides are CSV with different
@@ -285,6 +286,10 @@ export async function readForComparison(
         throw thrown;
       }
       error = { side, message: `${side} is not valid ${FORMAT_NAMES[format]} (${thrown.message})` };
+      // compared as they are: above the index limit that means index mode, not both files in memory
+      if (Math.max(a.size, b.size) > LIMITS.text.indexBytes) {
+        return { kind: 'indexed', reformat: { ...info, format, applied: 'off', reason: 'error', notes: [], error } };
+      }
     }
   }
 

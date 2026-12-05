@@ -7,6 +7,7 @@ import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { messageOf } from './requests.ts';
 import { saveBlob } from '../download.ts';
+import { formatBytes } from '../format.ts';
 
 interface ReformatNoticeProps {
   client: WorkerClient<DeltasticRequests>;
@@ -40,7 +41,7 @@ export function ReformatNotice({ client, info, names }: ReformatNoticeProps) {
     } else if (reason === 'not-minified' && format) {
       hint = `Both sides are ${FORMAT_NAMES[format]} and readable as written, so they are compared line by line as they are. Choose "pretty-print" or "canonical" under Reformat to compare them formatted.`;
     } else if (reason === 'too-large' && format) {
-      hint = `Both sides are ${FORMAT_NAMES[format]}, but larger than ${LIMITS.reformat.prettyBytes / (1024 * 1024)} MiB: too large to reformat in the browser, so they are compared line by line as they are.`;
+      hint = `Both sides are ${FORMAT_NAMES[format]}, but larger than ${formatBytes(LIMITS.reformat.prettyBytes)}: too large to reformat in the browser, so they are compared line by line as they are.`;
     } else if (reason === 'formats-differ' && formatA && formatB) {
       hint = `A is ${formatA}, B is ${formatB}: compared as plain text.`;
     }

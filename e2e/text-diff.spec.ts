@@ -227,7 +227,7 @@ test('takes a file dropped onto the text box', async ({ page }) => {
 });
 
 test('compares files above the index limit from an index of their lines', async ({ page }, testInfo) => {
-  // 55 MiB per file: index mode (LIMITS.text.indexBytes is 50 MiB); B has one changed line far down
+  // 55 MiB (~58 MB) per file: index mode (LIMITS.text.indexBytes is 50 MB); B has one changed line far down
   const line = (i: number) => `${String(i).padStart(9, '0')} ${'lorem ipsum '.repeat(7)}\n`;
   const count = Math.ceil((55 * 1024 * 1024) / line(0).length);
   const rows = Array.from({ length: count }, (_, i) => line(i));

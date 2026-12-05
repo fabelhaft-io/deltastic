@@ -55,6 +55,11 @@ function overBudget(error: BudgetError): string {
     : 'they differ in too many places to compare by structure in the browser';
 }
 
+/** A limit in decimal megabytes (1 MB = 1,000,000 bytes, like the sizes the UI shows), for messages. */
+function megabytes(bytes: number): number {
+  return bytes / 1_000_000;
+}
+
 /** Rows per `rows` request at most - a page, not the file. */
 const MAX_ROWS_PER_REQUEST = 2000;
 const MAX_RULER_BUCKETS = 10_000;
@@ -169,23 +174,25 @@ export function createHandlers(): Handlers<DeltasticRequests> {
   };
 
   /**
-   * Excel workbooks: by structure (`tableSettings` set) sheet by sheet as tables, else as text - every sheet as
-   * tab-separated values. A side that isn't a readable workbook leaves only the byte comparison.
+   * Excel workbooks: by structure (`byStructure`) sheet by sheet as tables, else as text - every sheet as
+   * tab-separated values, with the formulas instead of the values if `tableSettings.formulas` says so. A side that
+   * isn't a readable workbook leaves only the byte comparison.
    */
   const compareWorkbooks = async (
     a: Blob,
     b: Blob,
-    tableSettings: StructureSettings['table'] | null,
+    tableSettings: StructureSettings['table'],
+    byStructure: boolean,
     options: TextDiffOptions,
     ctx: TaskContext,
   ): Promise<Compared> => {
     const limit = LIMITS.xlsx.hardBytes;
     if (Math.max(a.size, b.size) > limit) {
-      const problem = `Excel workbooks larger than ${limit / (1024 * 1024)} MiB are too large to compare in the browser, so they were compared byte by byte.`;
+      const problem = `Excel workbooks larger than ${megabytes(limit)} MB are too large to compare in the browser, so they were compared byte by byte.`;
       return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx), problem };
     }
     try {
-      if (tableSettings) {
+      if (byStructure) {
         const workbook = await compareWorkbookFiles(a, b, tableSettings, { remaining: LIMITS.xlsx.unpackBytes }, ctx);
         // the first sheet with changes
         const first = workbook.sheets.find((sheet) => sheet.summary.changes > 0) ?? workbook.sheets[0];
@@ -195,7 +202,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
           return { kind: 'table', summary: first.summary };
         }
       }
-      const settings = { formulas: tableSettings?.formulas ?? false };
+      const settings = { formulas: tableSettings.formulas };
       const budget = { remaining: LIMITS.xlsx.unpackBytes };
       const textA = workbookText(await readWorkbookSide(a, 'A', settings, budget, ctx));
       const textB = workbookText(await readWorkbookSide(b, 'B', settings, budget, ctx));
@@ -234,14 +241,14 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     tableLayout = null;
     tablePatterns = null;
     if (await bothWorkbooks(a, b, names)) {
-      return compareWorkbooks(a, b, structure.enabled ? structure.table : null, options, ctx);
+      return compareWorkbooks(a, b, structure.table, structure.enabled, options, ctx);
     }
     if (a.size > LIMITS.text.hardBytes || b.size > LIMITS.text.hardBytes) {
       return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx), problem: null };
     }
     let structureError: string | null = null;
     const tooLarge = (limit: number) =>
-      `the files are larger than ${limit / (1024 * 1024)} MiB, too large to compare by structure in the browser`;
+      `the files are larger than ${megabytes(limit)} MB, too large to compare by structure in the browser`;
     let formats = structure.enabled ? await treeFormats(a, b, names, reformat.format) : null;
     if (formats && Math.max(a.size, b.size) > LIMITS.tree.hardBytes) {
       formats = null;

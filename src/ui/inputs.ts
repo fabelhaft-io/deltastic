@@ -1,3 +1,5 @@
+import { formatBytes, formatNumber } from './format.ts';
+
 /** One side of the comparison: a file, or text pasted into the page. */
 export type Input = { kind: 'file'; file: File } | { kind: 'text'; text: string };
 
@@ -41,4 +43,16 @@ export function sameInput(x: Input | null, y: Input | null): boolean {
     return false;
   }
   return x.kind === 'file' ? y.kind === 'file' && x.file === y.file : y.kind === 'text' && x.text === y.text;
+}
+
+/** Lines and size of a pasted text, for the slot's header. */
+export function textInfo(text: string): string {
+  let lines = 1;
+  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) {
+    lines++;
+  }
+  if (text.endsWith('\n')) {
+    lines--;
+  }
+  return `${formatNumber(lines)} ${lines === 1 ? 'line' : 'lines'} · ${formatBytes(new Blob([text]).size)}`;
 }

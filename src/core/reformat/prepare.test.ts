@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compareTextFiles, DEFAULT_TEXT_DIFF_OPTIONS } from '../diff/text/compare.ts';
 import { detectFormat, looksMinified } from '../formats/detect.ts';
 import { immediateContext } from '../model/task.ts';
+import { LIMITS } from '../limits.ts';
 import {
   DEFAULT_REFORMAT_SETTINGS,
   linesToBlob,
@@ -90,6 +91,23 @@ describe('Reformat before the diff', () => {
     expect(b.lines).toEqual(['{"a": 1,, "b": 2}']);
   });
 
+  it('compares files above the index limit in index mode after a syntax error, not in memory', async () => {
+    const text = LIMITS.text as { indexBytes: number };
+    const saved = text.indexBytes;
+    // the real limit needs files of 50 MB
+    text.indexBytes = 100;
+    try {
+      const broken = `{"a": 1,, ${'"b": 2, '.repeat(20)}}`;
+      const prepared = await prepare(MINIFIED_JSON, broken, { mode: 'pretty' });
+      expect(prepared).toMatchObject({
+        kind: 'indexed',
+        reformat: { format: 'json', applied: 'off', reason: 'error', error: { side: 'B' } },
+      });
+    } finally {
+      text.indexBytes = saved;
+    }
+  });
+
   it('formats an empty side like the other one', async () => {
     const { reformat, b } = await compare('', MINIFIED_JSON, {}, { a: 'pasted text (A)', b: 'pasted text (B)' });
     expect(reformat).toMatchObject({ format: 'json', applied: 'pretty' });
@@ -135,7 +153,7 @@ describe('planReformat', () => {
   });
 
   it('pretty-prints instead of canonical above the size limit', () => {
-    const plan = planReformat({ ...DEFAULT_REFORMAT_SETTINGS, mode: 'canonical' }, both, notMinified, 26 * 1024 * 1024);
+    const plan = planReformat({ ...DEFAULT_REFORMAT_SETTINGS, mode: 'canonical' }, both, notMinified, 26_000_000);
     expect(plan.applied).toBe('pretty');
     expect(plan.notes[0]).toContain('above 25 MB');
   });

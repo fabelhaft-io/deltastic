@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
-import { isWorkbookName } from '../core/formats/xlsx/workbook.ts';
 import { LIMITS } from '../core/limits.ts';
 import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
 import { DEFAULT_STRUCTURE_SETTINGS } from '../core/diff/tree/compare.ts';
@@ -11,6 +10,7 @@ import { EXAMPLES, type Example } from './examples.ts';
 import { FileSlot } from './FileSlot.tsx';
 import { formatBytes, formatNumber } from './format.ts';
 import { EMPTY_SLOT, inputToFile, sameInput, slotInput, type Input, type SlotState } from './inputs.ts';
+import { largeWarning as largeFileWarning } from './largeWarning.ts';
 import { OptionsBar } from './OptionsBar.tsx';
 import { BytesResult } from './text/BytesResult.tsx';
 import { TextResult } from './text/TextResult.tsx';
@@ -24,8 +24,8 @@ const DEFAULT_SETTINGS: CompareSettings = {
   structure: DEFAULT_STRUCTURE_SETTINGS,
 };
 
-/** Names of files that are compared by structure (as trees) when both sides have one. */
-const TREE_NAME = /\.(json5?|xml)$/i;
+/** What the main button does: it is "Cancel" while a comparison runs, "Clear" while the result shows the inputs. */
+type MainAction = 'cancel' | 'clear' | 'compare';
 
 interface ComparePageProps {
   /** whether a result (or the progress towards one) is shown */
@@ -42,8 +42,10 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
   // Excel: the sheet shown last, shown again when the same files are compared again (e.g. with other options)
   const [sheet, setSheet] = useState<string | null>(null);
   const { state, start, cancel, reset } = useComparison();
-  // the inputs of the last comparison: changing settings re-runs it, changing inputs waits for "Compare"
-  const lastRun = useRef<{ a: Input; b: Input } | null>(null);
+  // the inputs and settings of the last comparison: changing settings re-runs it, changing inputs waits for "Compare"
+  const lastRun = useRef<{ a: Input; b: Input; settings: CompareSettings } | null>(null);
+  // what the main button said when the pointer pressed it (see its `onClick`)
+  const pressedAction = useRef<MainAction | null>(null);
   const running = state.status === 'running';
   const resultShown = state.status !== 'idle';
   useEffect(() => onResultShown(resultShown), [onResultShown, resultShown]);
@@ -51,38 +53,30 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
   function run(inputA: Input, inputB: Input, runSettings: CompareSettings, confirmed: boolean) {
     const fileA = inputToFile(inputA, 'A');
     const fileB = inputToFile(inputB, 'B');
-    const largest = Math.max(fileA.size, fileB.size);
-    // Excel files are compressed: they need more work per byte
-    const limits = isWorkbookName(fileA.name) || isWorkbookName(fileB.name) ? LIMITS.xlsx : LIMITS.text;
-    if (!confirmed && largest > limits.softBytes && largest <= limits.hardBytes) {
-      // JSON / XML by structure: held in memory as trees, however large (the worker falls back to text if needed)
-      const byStructure =
-        runSettings.structure.enabled &&
-        largest <= LIMITS.tree.hardBytes &&
-        TREE_NAME.test(fileA.name) &&
-        TREE_NAME.test(fileB.name);
-      setLargeWarning(
-        `These files are large (${formatBytes(fileA.size)} and ${formatBytes(fileB.size)}). Comparing them may take ` +
-          (limits === LIMITS.text && largest > LIMITS.text.indexBytes && !byStructure
-            ? 'a while; they are compared from an index of their lines, so they never have to fit into memory.'
-            : 'a while and needs a lot of memory.'),
-      );
+    const warning = confirmed ? null : largeFileWarning(fileA, fileB, runSettings);
+    setLargeWarning(warning);
+    if (warning) {
       return;
     }
-    setLargeWarning(null);
-    lastRun.current = { a: inputA, b: inputB };
+    lastRun.current = { a: inputA, b: inputB, settings: runSettings };
     start(fileA, fileB, runSettings);
   }
 
-  function rerunIfShown(inputA: Input | null, inputB: Input | null, runSettings: CompareSettings) {
+  /**
+   * Runs the last comparison again (other settings, or the sides swapped) if its result is shown or it is still
+   * running; after "Cancel" or a failure a changed option waits for "Compare". Returns whether it ran.
+   */
+  function rerunIfShown(inputA: Input | null, inputB: Input | null, runSettings: CompareSettings): boolean {
     const last = lastRun.current;
-    if (inputA && inputB && last && state.status !== 'idle') {
+    if (inputA && inputB && last && (state.status === 'done' || state.status === 'running')) {
       const same = sameInput(last.a, inputA) && sameInput(last.b, inputB);
       const swapped = sameInput(last.a, inputB) && sameInput(last.b, inputA);
       if (same || swapped) {
         run(inputA, inputB, runSettings, true);
+        return true;
       }
     }
+    return false;
   }
 
   function tryExample(example: Example) {
@@ -110,26 +104,50 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
    */
   function changeSlot(side: 'a' | 'b', next: SlotState) {
     (side === 'a' ? setSlotA : setSlotB)(next);
-    if (!slotInput(next)) {
-      if (state.status !== 'idle') {
-        reset();
-        lastRun.current = null;
-        setSheet(null);
-      }
-      setLargeWarning(null);
+    // a warning about the files before: "Compare anyway" would compare these unchecked
+    setLargeWarning(null);
+    if (!slotInput(next) && state.status !== 'idle') {
+      reset();
+      lastRun.current = null;
+      setSheet(null);
     }
   }
 
-  // the result shows exactly these inputs: the main button clears instead of comparing the same again
+  // the result shows exactly these inputs with these settings: the main button clears instead of comparing again
+  // (settings are replaced as a whole on every change, so the same object means the same settings)
   const shownCurrent =
     state.status === 'done' &&
     lastRun.current !== null &&
+    lastRun.current.settings === settings &&
     sameInput(lastRun.current.a, a) &&
     sameInput(lastRun.current.b, b);
+  const mainAction: MainAction = running ? 'cancel' : shownCurrent ? 'clear' : 'compare';
 
   function changeSettings(next: CompareSettings) {
     setSettings(next);
     rerunIfShown(a, b, next);
+  }
+
+  /** "Match by key" in a result: compared at once, also if a side was edited since (as "Compare" would). */
+  function matchByKey(next: CompareSettings) {
+    setSettings(next);
+    if (!rerunIfShown(a, b, next) && a && b) {
+      run(a, b, next, false);
+    }
+  }
+
+  function act(action: MainAction) {
+    if (action === 'cancel') {
+      // it may have finished between press and click: a finished result stays
+      if (running) {
+        cancel();
+      }
+    } else if (action === 'clear') {
+      clearAll();
+    } else if (a && b) {
+      setSheet(null);
+      run(a, b, settings, false);
+    }
   }
 
   return (
@@ -145,6 +163,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
           onClick={() => {
             setSlotA(slotB);
             setSlotB(slotA);
+            setLargeWarning(null);
             rerunIfShown(b, a, settings);
           }}
         >
@@ -154,29 +173,28 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
       </section>
 
       <div className="actions">
-        {running ? (
-          <button type="button" className="secondary" onClick={cancel}>
-            Cancel
-          </button>
-        ) : shownCurrent ? (
-          <button type="button" className="primary" title="Clear both sides and the result" onClick={clearAll}>
-            Clear
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="primary"
-            disabled={!a || !b}
-            onClick={() => {
-              setSheet(null);
-              if (a && b) {
-                run(a, b, settings, false);
-              }
-            }}
-          >
-            Compare
-          </button>
-        )}
+        {/*
+          One button for all three actions, and the click does what it said when it was pressed: pressing it leaves a
+          text option (Key columns, Ignore, ...), which applies the option and may re-run the comparison - so the
+          button turns into "Cancel" between press and click. Typing an option and clicking "Clear" clears (the
+          option stays), clicking "Compare" compares with it. Keyboard clicks (detail 0) have no press before them.
+        */}
+        <button
+          type="button"
+          className={mainAction === 'cancel' ? 'secondary' : 'primary'}
+          title={mainAction === 'clear' ? 'Clear both sides and the result' : undefined}
+          disabled={mainAction === 'compare' && (!a || !b)}
+          onPointerDown={() => {
+            pressedAction.current = mainAction;
+          }}
+          onClick={(event) => {
+            const pressed = pressedAction.current;
+            pressedAction.current = null;
+            act(event.detail > 0 && pressed ? pressed : mainAction);
+          }}
+        >
+          {mainAction === 'cancel' ? 'Cancel' : mainAction === 'clear' ? 'Clear' : 'Compare'}
+        </button>
       </div>
 
       {largeWarning && (
@@ -222,7 +240,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
           summary={state.result.summary}
           names={state.names}
           identicalBytes={state.result.identicalBytes}
-          onMatchByKey={({ path, key }) => changeSettings(withArrayRule(settings, { path, mode: 'key', key }))}
+          onMatchByKey={({ path, key }) => matchByKey(withArrayRule(settings, { path, mode: 'key', key }))}
         />
       )}
       {state.status === 'done' && state.result.kind === 'table' && (
@@ -232,7 +250,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
           summary={state.result.summary}
           names={state.names}
           identicalBytes={state.result.identicalBytes}
-          onMatchByKey={(column) => changeSettings(withKeyColumns(settings, [column]))}
+          onMatchByKey={(column) => matchByKey(withKeyColumns(settings, [column]))}
           preferredSheet={sheet}
           onSheet={setSheet}
         />
