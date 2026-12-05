@@ -3,15 +3,31 @@ import { MemoryLines } from '../../formats/text/source.ts';
 import { immediateContext } from '../../model/task.ts';
 import type { DiffBlock } from '../sequence.ts';
 import { statsOf } from './compare.ts';
-import { Line, pairSimilarLines, similarity, SIMILAR } from './pairing.ts';
+import { Line, PAIRING_BUDGET, pairSimilarLines, similarity, SIMILAR, type PairingBudget } from './pairing.ts';
 
 const alike = (a: string, b: string) => similarity(new Line(a), new Line(b));
 
+const describeBlocks = (blocks: DiffBlock[]) =>
+  blocks.map((x) => `${x.kind} ${x.aStart}-${x.aEnd} ${x.bStart}-${x.bEnd}`);
+
 /** One replaced block of all lines of `a` and `b`, paired. */
-async function pair(a: string[], b: string[]): Promise<string[]> {
+async function pair(
+  a: string[],
+  b: string[],
+  ctx = immediateContext(),
+  budget: PairingBudget = PAIRING_BUDGET,
+): Promise<string[]> {
   const block: DiffBlock = { kind: 'replace', aStart: 0, aEnd: a.length, bStart: 0, bEnd: b.length };
-  const blocks = await pairSimilarLines([block], new MemoryLines(a), new MemoryLines(b), immediateContext());
-  return blocks.map((x) => `${x.kind} ${x.aStart}-${x.aEnd} ${x.bStart}-${x.bEnd}`);
+  return describeBlocks(await pairSimilarLines([block], new MemoryLines(a), new MemoryLines(b), ctx, budget));
+}
+
+/** Random lines of `length` characters (a fixed seed): unrelated to each other. */
+function randomLines(count: number, length: number, seed: number): string[] {
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  return Array.from({ length: count }, () =>
+    Array.from({ length }, () => alphabet[Math.floor(random() * alphabet.length)]).join(''),
+  );
 }
 
 describe('similarity of lines', () => {
@@ -84,5 +100,65 @@ describe('pairing the lines of replaced blocks', () => {
     ];
     const paired = await pairSimilarLines(blocks, new MemoryLines(a), new MemoryLines(b), immediateContext());
     expect(statsOf(paired)).toEqual({ added: 2, removed: 2, modified: 0, changes: 3 });
+  });
+
+  it('reads the lines in as many calls as the source needs', async () => {
+    /** Lines in memory, but at most two per `lines` call - as index mode clips reads of long lines. */
+    class Clipped extends MemoryLines {
+      override lines(from: number, to: number): Promise<readonly string[]> {
+        return super.lines(from, Math.min(to, from + 2));
+      }
+    }
+    const a = ['same', 'price = 1', 'old line here', 'name = a', 'same', 'alpha beta', 'gamma delta', 'end'];
+    const b = ['same', 'price = 2', 'name = b', 'same', '# comment', 'alpha beta!', 'gamma delta!', 'end'];
+    const blocks: DiffBlock[] = [
+      { kind: 'equal', aStart: 0, aEnd: 1, bStart: 0, bEnd: 1 },
+      { kind: 'replace', aStart: 1, aEnd: 4, bStart: 1, bEnd: 3 },
+      { kind: 'equal', aStart: 4, aEnd: 5, bStart: 3, bEnd: 4 },
+      { kind: 'replace', aStart: 5, aEnd: 7, bStart: 4, bEnd: 7 },
+      { kind: 'equal', aStart: 7, aEnd: 8, bStart: 7, bEnd: 8 },
+    ];
+    const ctx = immediateContext();
+    const inMemory = await pairSimilarLines(blocks, new MemoryLines(a), new MemoryLines(b), ctx);
+    expect(await pairSimilarLines(blocks, new Clipped(a), new Clipped(b), ctx)).toEqual(inMemory);
+    expect(describeBlocks(inMemory)).toContain('insert 5-5 4-5');
+  });
+});
+
+describe('the work budget of pairing', () => {
+  // 49 random lines; B has a new first line and the others edited in the middle: aligned, the edited lines pair up
+  const a = randomLines(49, 200, 1);
+  const b = [...randomLines(1, 200, 2), ...a.map((line) => `${line.slice(0, 100)}X${line.slice(101)}`)];
+  const aligned = ['insert 0-0 0-1', 'replace 0-49 1-50'];
+
+  it('aligns while there is work left, and checkpoints by work done, also inside a block', async () => {
+    let checkpoints = 0;
+    const ctx = { ...immediateContext(), checkpoint: () => (checkpoints++, Promise.resolve()) };
+    expect(await pair(a, b, ctx)).toEqual(aligned);
+    // ~2 M steps for one block of 49 x 50 lines of 200 characters
+    expect(checkpoints).toBeGreaterThanOrEqual(3);
+  });
+
+  it('judges a block once the work for aligning runs out, even in the middle of it', async () => {
+    // paired by position, the lines are unrelated (B is shifted by one)
+    expect(await pair(a, b, immediateContext(), { align: 100_000, total: 1e9 })).toEqual([
+      'delete 0-49 0-0',
+      'insert 49-49 0-50',
+    ]);
+  });
+
+  it('keeps blocks as they are once all work is used up', async () => {
+    expect(await pair(a, b, immediateContext(), { align: 0, total: 0 })).toEqual(['replace 0-49 0-50']);
+    expect(
+      await pair(['price = 1', 'name = a'], ['# new', 'price = 2', 'name = b'], immediateContext(), {
+        align: 0,
+        total: 0,
+      }),
+    ).toEqual(['replace 0-2 0-3']);
+  });
+
+  it('profiles only the ends of a long line, as a copy', () => {
+    const line = new Line(`  ${'A'.repeat(3000)}middle${'B'.repeat(3000)}  `);
+    expect(line.text).toBe('a'.repeat(500) + 'b'.repeat(500));
   });
 });

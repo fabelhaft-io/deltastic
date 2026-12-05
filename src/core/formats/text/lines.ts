@@ -18,23 +18,43 @@ export interface TextSink {
 }
 
 /**
+ * Receives the lines of a `LineSplitter` instead of keeping them. `pieced`: the line was longer than
+ * `LinePieces.chars`, its start went to `LinePieces.onPiece` and `line` is only its last piece.
+ */
+export type LineCallback = (line: string, eol: EolCode, pieced: boolean) => void;
+
+/** Where the pieces of very long lines go, and from how many characters on (see `LineSplitter`). */
+export interface LinePieces {
+  chars: number;
+  onPiece: (piece: string) => void;
+}
+
+/**
  * Splits text into lines as it arrives in chunks: `\n`, `\r\n` and `\r` end a line, a `\r\n` split across two
  * chunks is recognized. Only the new chunk is scanned, so a single very long line costs O(n), not O(n²).
  *
  * With `onLine`, every line goes to it instead of being kept (`end` then returns no lines): the index mode reads
- * files that way, keeping only what it computes per line.
+ * files that way, keeping only what it computes per line. With `pieces` as well, a line is never joined above
+ * `pieces.chars` characters: from there on its pieces go to `pieces.onPiece` as they arrive (a single line can be
+ * longer than the longest string a JavaScript engine allows).
  */
 export class LineSplitter implements TextSink {
-  private readonly onLine: ((line: string, eol: EolCode) => void) | null;
+  private readonly onLine: LineCallback | null;
+  private readonly pieces: LinePieces | null;
   private readonly lines: string[] = [];
   private readonly eols: number[] = [];
   /** pieces of the current, unfinished line */
   private carry: string[] = [];
+  /** characters in `carry` */
+  private carryChars = 0;
+  /** the start of the current line already went to `pieces.onPiece` */
+  private pieced = false;
   /** the previous chunk ended with `\r` - it may be the first half of `\r\n` */
   private pendingCR = false;
 
-  constructor(onLine: ((line: string, eol: EolCode) => void) | null = null) {
+  constructor(onLine: LineCallback | null = null, pieces: LinePieces | null = null) {
     this.onLine = onLine;
+    this.pieces = onLine ? pieces : null;
   }
 
   push(chunk: string): void {
@@ -59,7 +79,7 @@ export class LineSplitter implements TextSink {
         start = i + 1;
       } else if (c === 13) {
         if (i + 1 === length) {
-          this.carry.push(chunk.slice(start, i));
+          this.keep(chunk.slice(start, i));
           this.pendingCR = true;
           return;
         }
@@ -73,7 +93,21 @@ export class LineSplitter implements TextSink {
       }
     }
     if (start < length) {
-      this.carry.push(chunk.slice(start));
+      this.keep(chunk.slice(start));
+    }
+  }
+
+  /** Keeps a piece of the unfinished line - or passes it on, once the line is too long to be joined. */
+  private keep(piece: string): void {
+    this.carry.push(piece);
+    this.carryChars += piece.length;
+    if (this.pieces && (this.pieced || this.carryChars > this.pieces.chars)) {
+      for (const kept of this.carry) {
+        this.pieces.onPiece(kept);
+      }
+      this.carry = [];
+      this.carryChars = 0;
+      this.pieced = true;
     }
   }
 
@@ -83,7 +117,7 @@ export class LineSplitter implements TextSink {
       this.pendingCR = false;
       this.emit('', EOL.CR);
     }
-    if (this.carry.length > 0) {
+    if (this.carry.length > 0 || this.pieced) {
       this.emit('', EOL.NONE);
     }
     return { lines: this.lines, eols: Uint8Array.from(this.eols) };
@@ -95,9 +129,12 @@ export class LineSplitter implements TextSink {
       this.carry.push(tail);
       line = this.carry.join('');
       this.carry = [];
+      this.carryChars = 0;
     }
     if (this.onLine) {
-      this.onLine(line, eol);
+      const pieced = this.pieced;
+      this.pieced = false;
+      this.onLine(line, eol, pieced);
       return;
     }
     this.lines.push(line);

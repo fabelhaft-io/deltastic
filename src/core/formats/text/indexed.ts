@@ -1,5 +1,6 @@
 import type { TaskContext } from '../../model/task.ts';
-import { EOL, LineSplitter, type EolCode } from './lines.ts';
+import { hashLine, KeyHash, LongLineKey, type LineKeyOptions } from './key.ts';
+import { LineSplitter } from './lines.ts';
 import { sniff, SNIFF_BYTES, type TextEncoding } from './read.ts';
 import type { LineOffsets } from './source.ts';
 
@@ -49,56 +50,138 @@ class Column<T extends Uint32Array | Uint8Array> {
 }
 
 const BOM_BYTES: Record<TextEncoding, number> = { 'utf-8': 3, 'utf-16le': 2, 'utf-16be': 2, 'windows-1252': 0 };
-const UNIT_BYTES: Record<TextEncoding, number> = { 'utf-8': 1, 'utf-16le': 2, 'utf-16be': 2, 'windows-1252': 1 };
-const EOL_UNITS: Record<EolCode, number> = { [EOL.NONE]: 0, [EOL.LF]: 1, [EOL.CRLF]: 2, [EOL.CR]: 1 };
 
-/** Bytes of `text` in UTF-8 (the text was decoded strictly, so surrogates come in pairs: 2 + 2 bytes). */
-function utf8Bytes(text: string): number {
-  let bytes = text.length;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    if (c >= 0x80) {
-      bytes += c < 0x800 || (c >= 0xd800 && c <= 0xdfff) ? 1 : 2;
-    }
-  }
-  return bytes;
-}
+/** Lines up to this many characters are joined and hashed as one string; longer ones are hashed in pieces. */
+export const LONG_LINE_CHARS = 1 << 20;
 
 /**
- * A 64-bit hash of a line's key as two 32-bit lanes (FNV-1a and a multiply-xorshift lane, both finalized). Two
- * different keys share a hash with a probability of about n² / 2^65 for n distinct lines - 1 in 2 million for
- * 8 million lines; such a pair would count as equal.
+ * Finds where lines end in the raw bytes of a file, chunk by chunk: after `\n`, `\r\n` and `\r` - the same breaks the
+ * `LineSplitter` finds in the decoded text, since a CR or LF byte (UTF-16: code unit) never is part of another
+ * character, and a decoder that replaces invalid bytes with U+FFFD never swallows one. So the offsets are those of
+ * the file even where the decoded text has a different length (U+FFFD for an invalid byte, an odd final byte of
+ * UTF-16).
  */
-function hashKey(key: string, out: Uint32Array): void {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9747b28c ^ key.length;
-  for (let i = 0; i < key.length; i++) {
-    const c = key.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
-    h2 ^= h2 >>> 13;
+class ByteLineEnds {
+  /** absolute position of the next byte */
+  private position: number;
+  /** 2 for UTF-16 */
+  private readonly unit: number;
+  private readonly bigEndian: boolean;
+  private readonly onEnd: (offset: number) => void;
+  /** the previous code unit was `\r`: where it ends - the line ends there unless `\n` follows; else -1 */
+  private crEnd = -1;
+  /** UTF-16: the first byte of a code unit split between two chunks, or -1 */
+  private half = -1;
+
+  constructor(encoding: TextEncoding, start: number, onEnd: (offset: number) => void) {
+    this.unit = encoding === 'utf-16le' || encoding === 'utf-16be' ? 2 : 1;
+    this.bigEndian = encoding === 'utf-16be';
+    this.position = start;
+    this.onEnd = onEnd;
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 0x85ebca6b);
-  h1 = Math.imul(h1 ^ (h1 >>> 13), 0xc2b2ae35);
-  h1 ^= h1 >>> 16;
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 0x7feb352d);
-  h2 = Math.imul(h2 ^ (h2 >>> 15), 0x846ca68b);
-  h2 ^= h2 >>> 16;
-  out[0] = h1;
-  out[1] = h2;
+
+  push(bytes: Uint8Array): void {
+    if (this.unit === 1) {
+      this.pushBytes(bytes);
+    } else {
+      this.pushUnits(bytes);
+    }
+    this.position += bytes.length;
+  }
+
+  /** Finishes the file: a `\r` at its very end ends a line. */
+  end(): void {
+    if (this.crEnd >= 0) {
+      this.onEnd(this.crEnd);
+      this.crEnd = -1;
+    }
+  }
+
+  /** One byte per unit (UTF-8, windows-1252): the breaks are found with `indexOf`, which is fast. */
+  private pushBytes(bytes: Uint8Array): void {
+    const base = this.position;
+    let i = 0;
+    if (this.crEnd >= 0 && bytes.length > 0) {
+      if (bytes[0] === 10) {
+        this.onEnd(base + 1);
+        i = 1;
+      } else {
+        this.onEnd(this.crEnd);
+      }
+      this.crEnd = -1;
+    }
+    let lf = bytes.indexOf(10, i);
+    let cr = bytes.indexOf(13, i);
+    while (lf >= 0 || cr >= 0) {
+      if (cr < 0 || (lf >= 0 && lf < cr)) {
+        this.onEnd(base + lf + 1);
+        lf = bytes.indexOf(10, lf + 1);
+        continue;
+      }
+      if (cr + 1 === bytes.length) {
+        this.crEnd = base + cr + 1;
+        return;
+      }
+      if (lf === cr + 1) {
+        this.onEnd(base + lf + 1);
+        lf = bytes.indexOf(10, lf + 1);
+      } else {
+        this.onEnd(base + cr + 1);
+      }
+      cr = bytes.indexOf(13, cr + 1);
+    }
+  }
+
+  /** UTF-16: code units of two bytes, starting at even positions of the file. */
+  private pushUnits(bytes: Uint8Array): void {
+    let i = 0;
+    // a unit split between the previous chunk and this one
+    if (this.half >= 0 && bytes.length > 0) {
+      this.unitAt(this.position + 1, this.half, bytes[0] as number);
+      this.half = -1;
+      i = 1;
+    }
+    for (; i + 1 < bytes.length; i += 2) {
+      this.unitAt(this.position + i + 2, bytes[i] as number, bytes[i + 1] as number);
+    }
+    if (i < bytes.length) {
+      this.half = bytes[i] as number;
+    }
+  }
+
+  /** A UTF-16 code unit of bytes `first`, `second` that ends at offset `end`. */
+  private unitAt(end: number, first: number, second: number): void {
+    const unit = this.bigEndian ? (first << 8) | second : (second << 8) | first;
+    if (this.crEnd >= 0) {
+      const crEnd = this.crEnd;
+      this.crEnd = -1;
+      if (unit === 10) {
+        this.onEnd(end);
+        return;
+      }
+      this.onEnd(crEnd);
+    }
+    if (unit === 10) {
+      this.onEnd(end);
+    } else if (unit === 13) {
+      this.crEnd = end;
+    }
+  }
 }
 
 /**
  * Reads a file into a line index: encoding as in `readText` (byte order mark, else strict UTF-8, else
- * windows-1252), lines split the same way, `key(line, eol)` hashed per line. Files with NUL bytes near the start
- * are binary.
+ * windows-1252), lines split the same way, the key of each line (`normalizeLine` with `options`) hashed. Files with
+ * NUL bytes near the start are binary. Lines longer than `longLine` characters are hashed piece by piece and never
+ * joined into one string.
  */
 export async function indexText(
   blob: Blob,
-  key: (line: string, eol: EolCode) => string,
+  options: LineKeyOptions,
   ctx: TaskContext,
   phase: string,
   chunkSize: number = 1 << 20,
+  longLine: number = LONG_LINE_CHARS,
 ): Promise<IndexResult> {
   if (blob.size >= 2 ** 32) {
     throw new Error('files of 4 GiB or more cannot be indexed');
@@ -109,7 +192,7 @@ export async function indexText(
     return { kind: 'binary' };
   }
   const run = (encoding: TextEncoding, bom: boolean, fatal: boolean) =>
-    scan(blob, encoding, bom, fatal, key, ctx, phase, chunkSize);
+    scan(blob, encoding, bom, fatal, options, ctx, phase, chunkSize, longLine);
   if (sniffed.encoding) {
     return { kind: 'text', index: await run(sniffed.encoding, true, false) };
   }
@@ -129,10 +212,11 @@ async function scan(
   encoding: TextEncoding,
   bom: boolean,
   fatal: boolean,
-  key: (line: string, eol: EolCode) => string,
+  options: LineKeyOptions,
   ctx: TaskContext,
   phase: string,
   chunkSize: number,
+  longLine: number,
 ): Promise<LineIndex> {
   const size = blob.size;
   // a first guess of the line count, so the columns rarely grow: 40 bytes per line
@@ -141,36 +225,64 @@ async function scan(
   const eols = new Column(new Uint8Array(guess), (n) => new Uint8Array(n));
   const hashLow = new Column(new Uint32Array(guess), (n) => new Uint32Array(n));
   const hashHigh = new Column(new Uint32Array(guess), (n) => new Uint32Array(n));
-  const unit = UNIT_BYTES[encoding];
-  const hash = new Uint32Array(2);
-  let offset = bom ? BOM_BYTES[encoding] : 0;
+  const hash = new KeyHash();
+  const out = new Uint32Array(2);
+  const long = new LongLineKey(options, hash);
+  let longChars = 0;
   let longestLine = 0;
-  offsets.push(offset);
 
-  const splitter = new LineSplitter((line, eol) => {
-    const content = encoding === 'utf-8' ? utf8Bytes(line) : line.length * unit;
-    offset += content + EOL_UNITS[eol] * unit;
-    offsets.push(offset);
-    eols.push(eol);
-    hashKey(key(line, eol), hash);
-    hashLow.push(hash[0] as number);
-    hashHigh.push(hash[1] as number);
-    longestLine = Math.max(longestLine, line.length);
-  });
+  // the offsets come from the raw bytes, everything else from the decoded lines
+  const start = bom ? BOM_BYTES[encoding] : 0;
+  offsets.push(start);
+  const ends = new ByteLineEnds(encoding, start, (offset) => offsets.push(offset));
+  const splitter = new LineSplitter(
+    (line, eol, pieced) => {
+      let length = line.length;
+      if (pieced) {
+        long.push(line);
+        long.end(eol, out);
+        length += longChars;
+        longChars = 0;
+      } else {
+        hashLine(line, eol, options, hash, out);
+      }
+      eols.push(eol);
+      hashLow.push(out[0] as number);
+      hashHigh.push(out[1] as number);
+      longestLine = Math.max(longestLine, length);
+    },
+    {
+      chars: longLine,
+      onPiece: (piece) => {
+        long.push(piece);
+        longChars += piece.length;
+      },
+    },
+  );
   // ignoreBOM: false = the decoder removes a BOM itself (the first offset skips it)
   const decoder = new TextDecoder(encoding, { fatal, ignoreBOM: false });
   ctx.progress(phase, 0, size);
-  for (let start = 0; start < size; start += chunkSize) {
-    const end = Math.min(start + chunkSize, size);
-    splitter.push(decoder.decode(await blob.slice(start, end).arrayBuffer(), { stream: true }));
-    ctx.progress(phase, end, size);
+  for (let from = 0; from < size; from += chunkSize) {
+    const to = Math.min(from + chunkSize, size);
+    const bytes = new Uint8Array(await blob.slice(from, to).arrayBuffer());
+    // the byte order mark is not part of the first line
+    ends.push(from < start ? bytes.subarray(Math.min(start - from, bytes.length)) : bytes);
+    splitter.push(decoder.decode(bytes, { stream: true }));
+    ctx.progress(phase, to, size);
     await ctx.checkpoint();
   }
   splitter.push(decoder.decode());
   splitter.end();
-  if (offset !== size) {
-    // the byte count must come out exactly, or every line read back would be shifted
-    throw new Error(`the line index of a ${encoding} file is out of step (${offset} of ${size} bytes)`);
+  ends.end();
+  // bytes after the last line break: the last line, without one
+  if ((offsets.array[offsets.length - 1] as number) < size) {
+    offsets.push(size);
+  }
+  if (offsets.length !== eols.length + 1) {
+    // the two must agree exactly, or every line read back would be shifted
+    throw new Error(
+      `the line index of a ${encoding} file is out of step (${offsets.length - 1} line ends, ${eols.length} lines)`,
+    );
   }
   return {
     encoding,

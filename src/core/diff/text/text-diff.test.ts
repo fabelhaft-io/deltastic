@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { splitLines } from '../../formats/text/lines.ts';
+import { MemoryLines } from '../../formats/text/source.ts';
 import type { TextFile } from '../../formats/text/read.ts';
 import { immediateContext } from '../../model/task.ts';
 import type { DiffBlock } from '../sequence.ts';
@@ -181,6 +182,27 @@ describe('TextLayout', () => {
     expect(detail.b?.text).toHaveLength(5003);
     expect(detail.b?.parts?.at(-1)).toEqual({ text: 'END', changed: true });
   });
+
+  it('marks lines that were not read back in full (index mode) and counts the rest as cut', async () => {
+    // the first line changed, so nothing is folded
+    const comparison = await compare('x\nlong line start\n', 'y\nlong line start\n');
+    /** A source that read back only the start of line 1, as index mode does with very long lines. */
+    class Partial extends MemoryLines {
+      override unread(index?: number): number {
+        return index === 1 ? 5_000_000 : 0;
+      }
+    }
+    comparison.a.lines = new Partial(['x', 'long line start']);
+    const view = layout(comparison, { context: Infinity });
+    const [first, second] = await view.rows(0, 2);
+    expect(first?.type === 'line' && first.a).toEqual({ index: 0, text: 'x', cut: 0 });
+    expect(second?.type === 'line' && second.a).toMatchObject({
+      text: 'long line start',
+      cut: 5_000_000,
+      partial: true,
+    });
+    expect((await view.lineDetail(1, 1)).a).toMatchObject({ cut: 5_000_000, partial: true });
+  });
 });
 
 describe('diffWords', () => {
@@ -208,5 +230,16 @@ describe('diffWords', () => {
       ignoreCase: true,
     });
     expect(result?.a.filter((part) => part.changed).map((part) => part.text)).toEqual(['x']);
+  });
+
+  it('ignores only trailing whitespace in trailing mode, as the line comparison does', async () => {
+    const options = { ...DEFAULT_TEXT_DIFF_OPTIONS, whitespace: 'trailing' } as const;
+    // the lines differ (inner whitespace counts), so a changed part must show
+    expect(normalizeLine('a  b', 1, options)).not.toBe(normalizeLine('a b', 1, options));
+    const inner = await diffWords('a  b', 'a b', options);
+    expect(inner?.a.filter((part) => part.changed).map((part) => part.text)).toEqual(['  ']);
+    // trailing whitespace alone is no change
+    const trailing = await diffWords('a b  ', 'a b', options);
+    expect(trailing?.a.some((part) => part.changed)).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import type { DiffBlock } from '../sequence.ts';
-import type { TextComparison } from './compare.ts';
+import type { TextComparison, TextSide } from './compare.ts';
 import { diffWords, type WordPart } from './words.ts';
 
 export type ViewMode = 'split' | 'unified';
@@ -23,8 +23,13 @@ export interface RowLine {
   /** 0-based line index in its file */
   index: number;
   text: string;
-  /** characters cut off at the end (0 = complete) */
+  /** characters cut off at the end (0 = complete) - an estimate if `partial` */
   cut: number;
+  /**
+   * Index mode: the line is longer than what is read back from the file (`READ_LIMITS.lineBytes`), so not even the
+   * detail panel can show all of it, and `cut` is estimated from its bytes (`LineSource.unread`).
+   */
+  partial?: true;
   /** word diff against the partner line, if useful */
   parts?: WordPart[];
 }
@@ -209,9 +214,12 @@ export class TextLayout {
       lineA !== undefined && lineB !== undefined && lineA !== lineB
         ? await diffWords(lineA, lineB, this.comparison.summary.options)
         : null;
-    const line = (index: number | null, text: string | undefined, parts: WordPart[] | undefined) =>
-      index === null || text === undefined ? null : rowLine(index, text, DETAIL_MAX_CHARS, parts);
-    return { a: line(aIndex, lineA, words?.a), b: line(bIndex, lineB, words?.b) };
+    const line = (side: TextSide, index: number | null, text: string | undefined, parts: WordPart[] | undefined) =>
+      index === null || text === undefined ? null : rowLine(side, index, text, DETAIL_MAX_CHARS, parts);
+    return {
+      a: line(this.comparison.a, aIndex, lineA, words?.a),
+      b: line(this.comparison.b, bIndex, lineB, words?.b),
+    };
   }
 
   /** First row of change `number` (1-based), or null. */
@@ -281,6 +289,8 @@ export class TextLayout {
         return { block: segment.block, offset: segment.aStart - info.aStart + i, side: 'a' };
       case 'fold':
         return { block: segment.block, offset: segment.aStart - info.aStart, side: 'a' };
+      // an inserted line exists only in B: search hits there are on side B
+      case 'insert':
       case 'replace-b':
         return { block: segment.block, offset: i, side: 'b' };
       default:
@@ -331,14 +341,14 @@ export class TextLayout {
         return {
           type: 'line',
           kind: 'equal',
-          a: rowLine(segment.aStart + i, await a.lines.line(segment.aStart + i)),
-          b: rowLine(segment.bStart + i, await b.lines.line(segment.bStart + i)),
+          a: rowLine(a, segment.aStart + i, await a.lines.line(segment.aStart + i)),
+          b: rowLine(b, segment.bStart + i, await b.lines.line(segment.bStart + i)),
         };
       case 'delete':
         return {
           type: 'line',
           kind: 'delete',
-          a: rowLine(segment.aStart + i, await a.lines.line(segment.aStart + i)),
+          a: rowLine(a, segment.aStart + i, await a.lines.line(segment.aStart + i)),
           b: null,
         };
       case 'insert':
@@ -346,7 +356,7 @@ export class TextLayout {
           type: 'line',
           kind: 'insert',
           a: null,
-          b: rowLine(segment.bStart + i, await b.lines.line(segment.bStart + i)),
+          b: rowLine(b, segment.bStart + i, await b.lines.line(segment.bStart + i)),
         };
       case 'replace':
       case 'replace-a':
@@ -360,8 +370,10 @@ export class TextLayout {
           textA !== undefined && textB !== undefined
             ? await diffWords(textA, textB, this.comparison.summary.options)
             : null;
-        const lineA = aIndex === null || textA === undefined ? null : rowLine(aIndex, textA, ROW_MAX_CHARS, words?.a);
-        const lineB = bIndex === null || textB === undefined ? null : rowLine(bIndex, textB, ROW_MAX_CHARS, words?.b);
+        const lineA =
+          aIndex === null || textA === undefined ? null : rowLine(a, aIndex, textA, ROW_MAX_CHARS, words?.a);
+        const lineB =
+          bIndex === null || textB === undefined ? null : rowLine(b, bIndex, textB, ROW_MAX_CHARS, words?.b);
         if (segment.kind === 'replace-a') {
           return { type: 'line', kind: 'replace', a: lineA, b: null };
         }
@@ -374,12 +386,23 @@ export class TextLayout {
   }
 }
 
-function rowLine(index: number, text: string, max: number = ROW_MAX_CHARS, parts?: WordPart[]): RowLine {
+/** A line of `side` as sent to the view: cut at `max` characters (or where reading it back stopped). */
+function rowLine(
+  side: TextSide,
+  index: number,
+  text: string,
+  max: number = ROW_MAX_CHARS,
+  parts?: WordPart[],
+): RowLine {
+  const unread = side.lines.unread(index);
   const line: RowLine = {
     index,
     text: text.length > max ? text.slice(0, max) : text,
-    cut: Math.max(0, text.length - max),
+    cut: Math.max(0, text.length - max) + unread,
   };
+  if (unread > 0) {
+    line.partial = true;
+  }
   if (parts) {
     line.parts = truncateParts(parts, max);
   }

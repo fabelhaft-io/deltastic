@@ -3,7 +3,6 @@ import {
   compareIndexedFiles,
   compareTextFiles,
   DEFAULT_TEXT_DIFF_OPTIONS,
-  normalizeLine,
   type TextDiffOptions,
 } from '../../diff/text/compare.ts';
 import { TextLayout } from '../../diff/text/layout.ts';
@@ -12,13 +11,12 @@ import { diffSequences } from '../../diff/sequence.ts';
 import { immediateContext } from '../../model/task.ts';
 import { indexText, internHashes } from './indexed.ts';
 import { readText } from './read.ts';
-import { IndexedLines } from './source.ts';
+import { IndexedLines, type ReadLimits } from './source.ts';
 
 const ctx = immediateContext();
-const key = (line: string, eol: number) => normalizeLine(line, eol, DEFAULT_TEXT_DIFF_OPTIONS);
 
 async function readBack(blob: Blob, chunkSize?: number) {
-  const result = await indexText(blob, key, ctx, 'read', chunkSize);
+  const result = await indexText(blob, DEFAULT_TEXT_DIFF_OPTIONS, ctx, 'read', chunkSize);
   if (result.kind !== 'text') {
     throw new Error('binary');
   }
@@ -57,12 +55,29 @@ describe('index mode: the line index', () => {
     ['invalid UTF-8: windows-1252', new Blob([new Uint8Array([0x61, 0xe4, 0x0a, 0x80, 0x62, 0x0d, 0x0a])])],
     ['empty lines and a final newline', new Blob(['\n\n\r\n\nx\n'])],
     ['an empty file', new Blob([])],
+    // invalid bytes are decoded as U+FFFD (one character for any number of bytes): offsets come from the bytes
+    [
+      'UTF-8 with a byte order mark and an invalid byte',
+      new Blob([new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0xff, 0x62, 0x0a, 0x63, 0x0a])]),
+    ],
+    [
+      'UTF-8 with a byte order mark and a cut-off character at the end',
+      new Blob([new Uint8Array([0xef, 0xbb, 0xbf, 0x61, 0x0a, 0xe2, 0x82])]),
+    ],
+    [
+      'UTF-8 with a byte order mark and a cut-off character before a CR',
+      new Blob([new Uint8Array([0xef, 0xbb, 0xbf, 0xe2, 0x82, 0x0d, 0x0a, 0x61])]),
+    ],
+    ['UTF-16 of odd length', new Blob([new Uint8Array([0xff, 0xfe, 0x61, 0, 0x0a, 0, 0x62])])],
+    ['UTF-16 of odd length ending with CR', new Blob([new Uint8Array([0xff, 0xfe, 0x61, 0, 0x0d, 0, 0x62])])],
+    ['UTF-16 with a lone surrogate', new Blob([new Uint8Array([0xff, 0xfe, 0x3d, 0xd8, 0x0d, 0, 0x0a, 0, 0x62, 0])])],
+    ['UTF-16 big endian', new Blob([new Uint8Array([0xfe, 0xff, 0, 0x61, 0, 0x0d, 0, 0x0d, 0, 0x0a, 0x30, 0x42])])],
   ];
   for (const [name, blob] of samples) {
     it(`reads back exactly the lines a full read finds: ${name}`, async () => {
       const file = await readInMemory(blob);
       // tiny chunks split CRLF and multi-byte characters
-      for (const chunkSize of [1 << 20, 3]) {
+      for (const chunkSize of [1 << 20, 3, 2, 1]) {
         const { index, all } = await readBack(blob, chunkSize);
         expect(all).toEqual(file.lines);
         expect([...index.eols]).toEqual([...file.eols]);
@@ -84,8 +99,8 @@ describe('index mode: the line index', () => {
   });
 
   it('gives equal lines one id and different lines different ids', async () => {
-    const a = await indexText(new Blob(['x\ny\nx\nz\n']), key, ctx, 'A');
-    const b = await indexText(new Blob(['y\nx\nw\n']), key, ctx, 'B');
+    const a = await indexText(new Blob(['x\ny\nx\nz\n']), DEFAULT_TEXT_DIFF_OPTIONS, ctx, 'A');
+    const b = await indexText(new Blob(['y\nx\nw\n']), DEFAULT_TEXT_DIFF_OPTIONS, ctx, 'B');
     if (a.kind !== 'text' || b.kind !== 'text') {
       throw new Error('binary');
     }
@@ -98,7 +113,108 @@ describe('index mode: the line index', () => {
   });
 
   it('treats a NUL byte near the start as binary', async () => {
-    expect(await indexText(new Blob([new Uint8Array([0x61, 0, 0x62])]), key, ctx, 'A')).toEqual({ kind: 'binary' });
+    expect(await indexText(new Blob([new Uint8Array([0x61, 0, 0x62])]), DEFAULT_TEXT_DIFF_OPTIONS, ctx, 'A')).toEqual({
+      kind: 'binary',
+    });
+  });
+
+  it('hashes very long lines in pieces, with the same hashes as whole lines', async () => {
+    const text = `short\n${'Wort ΑΣ '.repeat(20)}  \r\n${'x'.repeat(100)}\rΣ\n${'y '.repeat(30)}`;
+    const blob = new Blob([text]);
+    for (const options of [
+      DEFAULT_TEXT_DIFF_OPTIONS,
+      { whitespace: 'trailing', ignoreCase: true, ignoreLineEndings: false },
+      { whitespace: 'all', ignoreCase: true, ignoreLineEndings: true },
+    ] as const) {
+      const whole = await indexText(blob, options, ctx, 'read');
+      // lines above 8 characters in pieces of at most 3 bytes
+      const pieced = await indexText(blob, options, ctx, 'read', 3, 8);
+      if (whole.kind !== 'text' || pieced.kind !== 'text') {
+        throw new Error('binary');
+      }
+      expect([...pieced.index.hashLow]).toEqual([...whole.index.hashLow]);
+      expect([...pieced.index.hashHigh]).toEqual([...whole.index.hashHigh]);
+      expect([...pieced.index.offsets]).toEqual([...whole.index.offsets]);
+      expect(pieced.index.longestLine).toBe(whole.index.longestLine);
+      expect(whole.index.longestLine).toBe(162);
+    }
+  });
+});
+
+describe('index mode: reading lines back', () => {
+  const limits: ReadLimits = { lineBytes: 16, readBytes: 40 };
+  // the long lines end with multi-byte characters around the cut at 16 bytes
+  const lines = ['one', `${'a'.repeat(14)}äb${'c'.repeat(20)}`, 'two', `${'b'.repeat(15)}ä end`, ...'abcdefghij'];
+  const text = lines.join('\r\n');
+
+  /** A blob that records the size of every read. */
+  function recorded(blob: Blob) {
+    const reads: number[] = [];
+    const fake = {
+      size: blob.size,
+      slice: (start?: number, end?: number) => {
+        reads.push((end ?? blob.size) - (start ?? 0));
+        return blob.slice(start, end);
+      },
+    } as Blob;
+    return { fake, reads };
+  }
+
+  async function indexed(blob: Blob) {
+    const result = await indexText(blob, DEFAULT_TEXT_DIFF_OPTIONS, ctx, 'read');
+    if (result.kind !== 'text') {
+      throw new Error('binary');
+    }
+    return result.index;
+  }
+
+  it('reads a line only up to a number of bytes, cut after a whole character, and says how much is left', async () => {
+    const blob = new Blob([text]);
+    const { fake, reads } = recorded(blob);
+    const source = new IndexedLines(fake, await indexed(blob), limits);
+    const expected = lines.map((line) => (new TextEncoder().encode(line).length > 16 ? line.slice(0, 15) : line));
+    expected[3] = 'b'.repeat(15);
+    for (let i = 0; i < lines.length; i++) {
+      expect(await source.line(i)).toBe(expected[i]);
+    }
+    expect(source.unread(0)).toBe(0);
+    // 37 and 21 bytes, 16 of each read (an estimate: the cut-off half of "ä" counts as read)
+    expect(source.unread(1)).toBe(21);
+    expect(source.unread(3)).toBe(5);
+    expect(Math.max(...reads)).toBeLessThanOrEqual(limits.readBytes);
+
+    // runs and chunks: the same lines, each read bounded too
+    const run: string[] = [];
+    while (run.length < lines.length) {
+      const part = await source.lines(run.length, lines.length);
+      expect(part.length).toBeGreaterThan(0);
+      run.push(...part);
+    }
+    expect(run).toEqual(expected);
+    const chunked: string[] = [];
+    for await (const chunk of source.chunks(ctx)) {
+      chunked.push(...chunk.lines);
+    }
+    expect(chunked).toEqual(expected);
+    expect(Math.max(...reads)).toBeLessThanOrEqual(limits.readBytes);
+  });
+
+  it('does not keep a failed read: the next request reads again', async () => {
+    const blob = new Blob([text]);
+    let fail = true;
+    const flaky = {
+      size: blob.size,
+      slice: (start?: number, end?: number) => {
+        if (fail) {
+          fail = false;
+          return { arrayBuffer: () => Promise.reject(new Error('NotReadableError')) } as Blob;
+        }
+        return blob.slice(start, end);
+      },
+    } as Blob;
+    const source = new IndexedLines(flaky, await indexed(blob));
+    await expect(source.line(0)).rejects.toThrow('NotReadableError');
+    expect(await source.line(0)).toBe('one');
   });
 });
 

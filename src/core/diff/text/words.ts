@@ -31,14 +31,15 @@ export async function diffWords(
   const tokensA = lineA.match(TOKEN) ?? [];
   const tokensB = lineB.match(TOKEN) ?? [];
 
-  // whitespace is compared, normalized or left out, like in the line comparison
+  // whitespace is compared or left out like in the line comparison (`normalizeLine`): `all` leaves out every
+  // whitespace run, `trailing` only the one at the end of the line - inner whitespace counts as it is
   const ids = new Map<string, number>();
-  const keyOf = (token: string): string | null => {
+  const keyOf = (token: string, last: boolean): string | null => {
     if (SPACE.test(token)) {
-      if (options.whitespace === 'all') {
+      if (options.whitespace === 'all' || (options.whitespace === 'trailing' && last)) {
         return null;
       }
-      return options.whitespace === 'exact' ? token : ' ';
+      return token;
     }
     return options.ignoreCase ? token.toLowerCase() : token;
   };
@@ -46,7 +47,7 @@ export async function diffWords(
     const positions: number[] = [];
     const sequenceIds: number[] = [];
     tokens.forEach((token, index) => {
-      const key = keyOf(token);
+      const key = keyOf(token, index === tokens.length - 1);
       if (key === null) {
         return;
       }

@@ -103,6 +103,41 @@ describe('TextSearch', () => {
     expect(search.find(layout.positionAt(4), 'next', 'split')).toBeNull();
     expect(search.find(layout.positionAt(-1), 'previous', 'split')).toBeNull();
   });
+
+  it('finds the next hit from inside an inserted block in unified mode', async () => {
+    const comparison = await compare('x\ny\n', 'x\nhit 1\nfoo\nbar\nhit 2\nbaz\ny\n');
+    const search = await TextSearch.run(comparison, 'hit', false, immediateContext());
+    const layout = layoutOf(comparison, { mode: 'unified' });
+    // rows: x, +hit 1, +foo, +bar, +hit 2, +baz, y
+    expect(search.find(layout.positionAt(2), 'next', 'unified')).toBe(1);
+    expect(search.find(layout.positionAt(2), 'previous', 'unified')).toBe(0);
+    expect(search.find(layout.positionAt(5), 'next', 'unified')).toBeNull();
+  });
+
+  it('steps from every row to the first hit at or below it, in both modes (random texts)', async () => {
+    let seed = 3;
+    const random = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return Math.floor((seed / 0x7fffffff) * n);
+    };
+    const words = ['hit one', 'plain', 'hit two', 'other text', 'something else entirely', 'hit three x', 'q'];
+    const text = () => Array.from({ length: random(15) }, () => words[random(words.length)]).join('\n') + '\n';
+    for (let round = 0; round < 60; round++) {
+      const comparison = await compare(text(), text());
+      const search = await TextSearch.run(comparison, 'hit', false, immediateContext());
+      for (const mode of ['split', 'unified'] as const) {
+        const layout = layoutOf(comparison, { mode, context: Infinity });
+        const hitRows = Array.from({ length: search.total }, (_, k) => {
+          const hit = search.hit(k, mode);
+          return hit ? layout.rowOf(hit.block, hit.offset, hit.side === 'b' ? 'b' : 'a').row : -1;
+        });
+        for (let row = 0; row < layout.totalRows; row++) {
+          const expected = hitRows.findIndex((hitRow) => hitRow >= row);
+          expect(search.find(layout.positionAt(row), 'next', mode) ?? -1).toBe(expected);
+        }
+      }
+    }
+  });
 });
 
 describe('ChangeList', () => {

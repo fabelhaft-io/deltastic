@@ -1,4 +1,5 @@
 import { indexText, internHashes } from '../../formats/text/indexed.ts';
+import { normalizeLine, type LineKeyOptions } from '../../formats/text/key.ts';
 import { EOL } from '../../formats/text/lines.ts';
 import { lineEndingStyle, type TextEncoding, type TextFile } from '../../formats/text/read.ts';
 import { IndexedLines, MemoryLines, type LineSource } from '../../formats/text/source.ts';
@@ -6,19 +7,12 @@ import { pairSimilarLines } from './pairing.ts';
 import type { TaskContext } from '../../model/task.ts';
 import { diffSequences, type DiffBlock } from '../sequence.ts';
 
-/**
- * - `exact`: whitespace counts
- * - `trailing`: whitespace at the end of a line is ignored
- * - `all`: all whitespace is ignored (`a b` = `ab`)
- */
-export type WhitespaceMode = 'exact' | 'trailing' | 'all';
+// the key of a line is defined next to the index mode, which also computes it piece by piece
+export { normalizeLine };
+export type { WhitespaceMode } from '../../formats/text/key.ts';
 
-export interface TextDiffOptions {
-  whitespace: WhitespaceMode;
-  ignoreCase: boolean;
-  /** CRLF / LF / CR and a missing final newline are not a difference (the summary still reports them) */
-  ignoreLineEndings: boolean;
-}
+/** What makes two lines equal: whitespace, case, line endings (see `LineKeyOptions`). */
+export type TextDiffOptions = LineKeyOptions;
 
 export const DEFAULT_TEXT_DIFF_OPTIONS: TextDiffOptions = {
   whitespace: 'exact',
@@ -74,23 +68,6 @@ export interface TextComparison {
   b: TextSide;
   blocks: DiffBlock[];
   summary: TextSummary;
-}
-
-/** The key two lines are compared by, after applying the options. */
-export function normalizeLine(line: string, eol: number, options: TextDiffOptions): string {
-  let key = line;
-  if (options.whitespace === 'all') {
-    key = key.replace(/\s+/gu, '');
-  } else if (options.whitespace === 'trailing') {
-    key = key.replace(/\s+$/u, '');
-  }
-  if (options.ignoreCase) {
-    key = key.toLowerCase();
-  }
-  if (!options.ignoreLineEndings) {
-    key += `\u0000${eol}`;
-  }
-  return key;
 }
 
 /** Maps every distinct (normalized) line of both files to an integer id. */
@@ -153,12 +130,11 @@ export async function compareIndexedFiles(
   options: TextDiffOptions,
   ctx: TaskContext,
 ): Promise<TextComparison | null> {
-  const key = (line: string, eol: number) => normalizeLine(line, eol, options);
-  const indexA = await indexText(a, key, ctx, 'read A');
+  const indexA = await indexText(a, options, ctx, 'read A');
   if (indexA.kind === 'binary') {
     return null;
   }
-  const indexB = await indexText(b, key, ctx, 'read B');
+  const indexB = await indexText(b, options, ctx, 'read B');
   if (indexB.kind === 'binary') {
     return null;
   }

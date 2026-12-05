@@ -40,6 +40,40 @@ describe('LineSplitter', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toHaveLength(1_000_000);
   });
+
+  it('passes on the pieces of lines above a length instead of joining them', () => {
+    const text = 'short\r\n' + 'x'.repeat(50) + 'y\n' + 'z'.repeat(30) + '\rlast' + 'w'.repeat(40);
+    const expected = splitLines(text);
+    for (const size of [1, 3, 7, 100]) {
+      const lines: string[] = [];
+      const eols: number[] = [];
+      let pieces: string[] = [];
+      let longest = 0;
+      const splitter = new LineSplitter(
+        (line, eol, pieced) => {
+          longest = Math.max(longest, line.length);
+          lines.push(pieced ? pieces.join('') + line : line);
+          eols.push(eol);
+          pieces = [];
+        },
+        {
+          chars: 10,
+          onPiece: (piece) => {
+            longest = Math.max(longest, piece.length);
+            pieces.push(piece);
+          },
+        },
+      );
+      for (let i = 0; i < text.length; i += size) {
+        splitter.push(text.slice(i, i + size));
+      }
+      splitter.end();
+      expect(lines, `chunk size ${size}`).toEqual(expected.lines);
+      expect(eols).toEqual([...expected.eols]);
+      // nothing longer than the limit plus one chunk is ever handed over
+      expect(longest).toBeLessThanOrEqual(10 + size);
+    }
+  });
 });
 
 describe('readText', () => {
