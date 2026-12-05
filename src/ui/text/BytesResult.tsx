@@ -3,12 +3,22 @@ import { LIMITS } from '../../core/limits.ts';
 import { formatBytes, formatNumber } from '../format.ts';
 
 /** Result of a byte-by-byte comparison: for binary files, and for files above the hard size limit. */
-export function BytesResult({ reason, bytes }: { reason: 'binary' | 'too-large'; bytes: BytesComparison }) {
+export function BytesResult({
+  reason,
+  bytes,
+  problem,
+}: {
+  reason: 'binary' | 'too-large';
+  bytes: BytesComparison;
+  /** says more than `reason` */
+  problem: string | null;
+}) {
   const why =
-    reason === 'binary'
+    problem ??
+    (reason === 'binary'
       ? 'At least one file is binary, so it was compared byte by byte.'
       : `At least one file is larger than ${formatBytes(LIMITS.text.hardBytes)}, too large to compare line by line in ` +
-        'the browser - it was compared byte by byte.';
+        'the browser - it was compared byte by byte.');
   return (
     <>
       <p className="note">{why}</p>

@@ -30,7 +30,10 @@ export function ReformatNotice({ client, info, names }: ReformatNoticeProps) {
     const formatA = detected.a && FORMAT_NAMES[detected.a];
     const formatB = detected.b && FORMAT_NAMES[detected.b];
     let hint: string | null = null;
-    if (reason === 'not-minified' && format === 'csv') {
+    if (reason === 'workbook') {
+      hint =
+        'Excel workbooks, compared as text: every sheet as tab-separated rows under a line "=== sheet name ===". Choose "by structure" to compare the sheets as tables.';
+    } else if (reason === 'not-minified' && format === 'csv') {
       hint =
         'Both sides are CSV with one record per line, so they are compared as they are. Choose "pretty-print" under Reformat to align the columns or show one field per line.';
     } else if (reason === 'not-minified' && format) {

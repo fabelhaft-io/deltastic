@@ -111,7 +111,12 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
 
       {changes > 0 && (
         <>
-          <TreePatterns client={client} selected={group} onSelect={selectGroup} />
+          <TreePatterns
+            load={(limit) => client.request('treePatterns', { limit })}
+            note="changes at the same path in every element, and what they have in common"
+            selected={group}
+            onSelect={selectGroup}
+          />
           <div className="diff-toolbar">
             <span className="downloads" data-testid="tree-export">
               Export:{' '}

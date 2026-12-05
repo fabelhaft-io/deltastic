@@ -8,19 +8,24 @@ import type { TaskContext } from '../../model/task.ts';
 import { ReformatError } from '../../reformat/output.ts';
 import { DEFAULT_TREE_DIFF_OPTIONS, type TreeDiffOptions } from '../../normalize/tree.ts';
 import { diffTrees, type TreeDiff, type TreeStats } from './diff.ts';
+import { DEFAULT_TABLE_DIFF_OPTIONS } from '../table/diff.ts';
+import type { TableSettings } from '../table/compare.ts';
 
-/** Whether JSON / JSON5 / XML files are compared by structure (the default) or as text, and how. */
+/** Whether JSON / JSON5 / XML / CSV files are compared by structure (the default) or as text, and how. */
 export interface StructureSettings {
   enabled: boolean;
   options: TreeDiffOptions;
   /** XML namespace prefixes: kept as written, or stripped (with the `xmlns` declarations) */
   xmlNamespaces: XmlNamespaces;
+  /** CSV / TSV as tables */
+  table: TableSettings;
 }
 
 export const DEFAULT_STRUCTURE_SETTINGS: StructureSettings = {
   enabled: true,
   options: DEFAULT_TREE_DIFF_OPTIONS,
   xmlNamespaces: 'keep',
+  table: { header: 'auto', options: DEFAULT_TABLE_DIFF_OPTIONS, formulas: false },
 };
 
 /** The formats compared by structure. */

@@ -66,7 +66,7 @@ export function analyzePatterns(
   const sorted = [...byKey.values()].sort((x, y) => y.members.length - x.members.length);
   const groups = sorted.map(({ kind, pointer, members }, id): PatternGroup => {
     const changes = members.map((index) => diff.changes[index] as TreeChange);
-    const findings = detect(kind, changes);
+    const findings = detectFindings(kind, changes);
     return {
       id,
       kind,
@@ -89,7 +89,14 @@ function changeWildcard(change: TreeChange, rootA: JsonNode | null, rootB: JsonN
 
 // --- detectors -----------------------------------------------------------------------------------------------
 
-function detect(kind: TreeChangeKind, changes: TreeChange[]): Finding[] {
+/** What a detector looks at: the old and the new value of a change. */
+export interface ValuePair {
+  a: JsonNode | null;
+  b: JsonNode | null;
+}
+
+/** What a group of changes of one kind has in common, best first. Also used for table columns. */
+export function detectFindings(kind: TreeChangeKind, changes: readonly ValuePair[]): Finding[] {
   if (kind === 'added' || kind === 'removed') {
     const values = repeatedValues(changes.map((change) => (kind === 'added' ? change.b : change.a)));
     return values ? [values] : [];
@@ -184,7 +191,7 @@ function numberPattern(numbers: Array<[number, number, string]>): Finding | null
 }
 
 /** The same few value pairs: `"EUR" → "USD"`. */
-function valueMapping(changes: TreeChange[]): Finding | null {
+function valueMapping(changes: readonly ValuePair[]): Finding | null {
   if (changes.length < 2) {
     return null;
   }
@@ -214,7 +221,7 @@ function valueMapping(changes: TreeChange[]): Finding | null {
 const typeName = (node: JsonNode): string => (node.type === 'scalar' ? node.kind : node.type);
 
 /** number → string and the like, and whether the value stayed the same (`5` → `"5"`). */
-function typeChanges(changes: TreeChange[]): Finding[] {
+function typeChanges(changes: readonly ValuePair[]): Finding[] {
   const byTypes = new Map<string, { from: string; to: string; sameValue: number; matched: number }>();
   for (const { a, b } of changes) {
     if (!a || !b) {
@@ -246,7 +253,7 @@ const isEmpty = (node: JsonNode): boolean =>
       : node.items.length === 0;
 
 /** Set to null / emptied, or filled where there was null or nothing. */
-function emptyChanges(changes: TreeChange[]): Finding[] {
+function emptyChanges(changes: readonly ValuePair[]): Finding[] {
   const counts = { null: 0, empty: 0, filled: 0 };
   for (const { a, b } of changes) {
     if (!a || !b) {
@@ -352,7 +359,8 @@ function findingText(finding: Finding): string {
   }
 }
 
-function describe(kind: TreeChangeKind, count: number, findings: Finding[]): string {
+/** `5,000 changed: all +5.0 %` */
+export function describe(kind: TreeChangeKind, count: number, findings: Finding[]): string {
   const first = findings[0];
   const base = `${count.toLocaleString('en')} ${VERBS[kind]}`;
   return first ? `${base}: ${describeFinding(first, count)}` : base;

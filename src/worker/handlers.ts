@@ -1,17 +1,31 @@
 import { analyzePatterns, type PatternAnalysis } from '../core/analyze/patterns.ts';
+import { analyzeTablePatterns, tableHeatmap } from '../core/analyze/table.ts';
+import { bothTables, compareTableFiles, type TableComparison } from '../core/diff/table/compare.ts';
+import { exportTable } from '../core/diff/table/export.ts';
+import { MAX_COLUMNS_PER_REQUEST, TableView, type TableLayout } from '../core/diff/table/view.ts';
+import { compareWorkbookFiles } from '../core/diff/table/workbook.ts';
 import { compareBytes } from '../core/diff/bytes.ts';
-import { compareTextFiles, type TextComparison } from '../core/diff/text/compare.ts';
+import { compareTextFiles, type TextComparison, type TextDiffOptions } from '../core/diff/text/compare.ts';
 import { ChangeList } from '../core/diff/text/changes.ts';
 import { TextLayout } from '../core/diff/text/layout.ts';
 import { TextSearch } from '../core/diff/text/search.ts';
-import { compareTreeFiles, SideError, treeFormats, type TreeComparison } from '../core/diff/tree/compare.ts';
+import {
+  compareTreeFiles,
+  SideError,
+  treeFormats,
+  type StructureSettings,
+  type TreeComparison,
+} from '../core/diff/tree/compare.ts';
 import { exportTree } from '../core/diff/tree/export.ts';
 import { TreeView, type TreeLayout } from '../core/diff/tree/view.ts';
 import { FORMAT_NAMES } from '../core/formats/detect.ts';
+import { workbookText } from '../core/formats/xlsx/text.ts';
+import { bothWorkbooks, readWorkbookSide, WorkbookError } from '../core/formats/xlsx/workbook.ts';
 import { LIMITS } from '../core/limits.ts';
-import { linesToBlob, readForComparison } from '../core/reformat/prepare.ts';
+import type { TaskContext } from '../core/model/task.ts';
+import { linesToBlob, readForComparison, type ReformatInfo } from '../core/reformat/prepare.ts';
 import type { Handlers } from './dispatcher.ts';
-import { StaleError, withTransfer, type DeltasticRequests } from './protocol.ts';
+import { StaleError, withTransfer, type CompareResult, type DeltasticRequests } from './protocol.ts';
 
 /** Rows per `rows` request at most - a page, not the file. */
 const MAX_ROWS_PER_REQUEST = 2000;
@@ -19,6 +33,19 @@ const MAX_RULER_BUCKETS = 10_000;
 const MAX_CHANGES_PER_REQUEST = 2000;
 const MAX_TREE_ROWS_PER_REQUEST = 2000;
 const MAX_PATTERN_GROUPS = 500;
+const MAX_HEATMAP_BUCKETS = 2000;
+
+/** What Reformat reports for workbooks compared as text: their sheets as tab-separated values. */
+const WORKBOOK_TEXT: ReformatInfo = {
+  detected: { a: null, b: null },
+  minified: { a: false, b: false },
+  format: null,
+  applied: 'off',
+  reason: 'workbook',
+  notes: [],
+  error: null,
+  csv: null,
+};
 
 /**
  * The handlers of one worker, with its state: the comparison (from `compare`) and the current layout. Every
@@ -37,6 +64,13 @@ export function createHandlers(): Handlers<DeltasticRequests> {
   let patterns: PatternAnalysis | null = null;
   let treeView: TreeView | null = null;
   let treeLayout: TreeLayout | null = null;
+  // a table comparison (CSV, or the current sheet of a workbook)
+  let table: TableComparison | null = null;
+  // Excel: all sheets, `table` is one of them
+  let sheets: TableComparison[] | null = null;
+  let tableView: TableView | null = null;
+  let tableLayout: TableLayout | null = null;
+  let tablePatterns: PatternAnalysis | null = null;
 
   const requireComparison = (): TextComparison => {
     if (!comparison) {
@@ -63,11 +97,78 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     }
     return treeLayout;
   };
+  const requireTable = (): TableView => {
+    if (!tableView) {
+      throw new Error('no table comparison loaded');
+    }
+    return tableView;
+  };
+  const requireTablePatterns = (): PatternAnalysis => {
+    tablePatterns ??= analyzeTablePatterns(requireTable());
+    return tablePatterns;
+  };
+  const requireTableLayout = (id: number): TableLayout => {
+    if (id !== layoutId || !tableLayout) {
+      throw new StaleError(`layout ${id} was replaced by layout ${layoutId}`);
+    }
+    return tableLayout;
+  };
   const requireLayout = (id: number): TextLayout => {
     if (id !== layoutId || !layout) {
       throw new StaleError(`layout ${id} was replaced by layout ${layoutId}`);
     }
     return layout;
+  };
+
+  /** Makes this table (a CSV comparison or a sheet) the current one; layouts and patterns start over. */
+  const showTable = (shown: TableComparison) => {
+    table = shown;
+    tableView = new TableView(shown.diff, shown.a, shown.b);
+    tableLayout = null;
+    tablePatterns = null;
+  };
+
+  /**
+   * Excel workbooks: by structure (`tableSettings` set) sheet by sheet as tables, else as text - every sheet as
+   * tab-separated values. A side that isn't a readable workbook leaves only the byte comparison.
+   */
+  const compareWorkbooks = async (
+    a: Blob,
+    b: Blob,
+    tableSettings: StructureSettings['table'] | null,
+    options: TextDiffOptions,
+    ctx: TaskContext,
+  ): Promise<CompareResult> => {
+    const limit = LIMITS.xlsx.hardBytes;
+    if (Math.max(a.size, b.size) > limit) {
+      const problem = `Excel workbooks larger than ${limit / (1024 * 1024)} MiB are too large to compare in the browser, so they were compared byte by byte.`;
+      return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx), problem };
+    }
+    try {
+      if (tableSettings) {
+        const workbook = await compareWorkbookFiles(a, b, tableSettings, { remaining: LIMITS.xlsx.unpackBytes }, ctx);
+        // the first sheet with changes
+        const first = workbook.sheets.find((sheet) => sheet.summary.changes > 0) ?? workbook.sheets[0];
+        if (first) {
+          sheets = workbook.sheets;
+          showTable(first);
+          return { kind: 'table', summary: first.summary };
+        }
+      }
+      const settings = { formulas: tableSettings?.formulas ?? false };
+      const budget = { remaining: LIMITS.xlsx.unpackBytes };
+      const textA = workbookText(await readWorkbookSide(a, 'A', settings, budget, ctx));
+      const textB = workbookText(await readWorkbookSide(b, 'B', settings, budget, ctx));
+      comparison = await compareTextFiles(textA, textB, options, ctx);
+      return { kind: 'text', summary: comparison.summary, reformat: WORKBOOK_TEXT, structureError: null };
+    } catch (error) {
+      if (!(error instanceof WorkbookError)) {
+        throw error;
+      }
+      const problem = `${error.message}, so the files were compared byte by byte.`;
+      const reason = error.tooLarge ? 'too-large' : 'binary';
+      return { kind: 'bytes', reason, bytes: await compareBytes(a, b, ctx), problem };
+    }
   };
 
   return {
@@ -83,14 +184,43 @@ export function createHandlers(): Handlers<DeltasticRequests> {
         patterns = null;
         treeView = null;
         treeLayout = null;
+        table = null;
+        sheets = null;
+        tableView = null;
+        tableLayout = null;
+        tablePatterns = null;
+        if (await bothWorkbooks(a, b, names)) {
+          return compareWorkbooks(a, b, structure.enabled ? structure.table : null, options, ctx);
+        }
         if (a.size > LIMITS.text.hardBytes || b.size > LIMITS.text.hardBytes) {
-          return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx) };
+          return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx), problem: null };
         }
         let structureError: string | null = null;
+        const tooLarge = (limit: number) =>
+          `the files are larger than ${limit / (1024 * 1024)} MiB, too large to compare by structure in the browser`;
         let formats = structure.enabled ? await treeFormats(a, b, names, reformat.format) : null;
         if (formats && Math.max(a.size, b.size) > LIMITS.tree.hardBytes) {
           formats = null;
-          structureError = `the files are larger than ${LIMITS.tree.hardBytes / (1024 * 1024)} MiB, too large to compare by structure in the browser`;
+          structureError = tooLarge(LIMITS.tree.hardBytes);
+        }
+        let delimiters = structure.enabled && !formats ? await bothTables(a, b, names, reformat.format) : null;
+        if (delimiters && Math.max(a.size, b.size) > LIMITS.table.hardBytes) {
+          delimiters = null;
+          structureError = tooLarge(LIMITS.table.hardBytes);
+        }
+        if (delimiters) {
+          try {
+            table = await compareTableFiles(a, b, delimiters, structure.table, ctx);
+            if (table) {
+              showTable(table);
+              return { kind: 'table', summary: table.summary };
+            }
+          } catch (error) {
+            if (!(error instanceof SideError)) {
+              throw error;
+            }
+            structureError = `${error.side} is not valid CSV (${error.error.message})`;
+          }
         }
         if (formats) {
           try {
@@ -109,7 +239,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
         }
         const prepared = await readForComparison(a, b, names, reformat, ctx);
         if (prepared.kind === 'binary') {
-          return { kind: 'bytes', reason: 'binary', bytes: await compareBytes(a, b, ctx) };
+          return { kind: 'bytes', reason: 'binary', bytes: await compareBytes(a, b, ctx), problem: null };
         }
         comparison = await compareTextFiles(prepared.a, prepared.b, options, ctx);
         return { kind: 'text', summary: comparison.summary, reformat: prepared.reformat, structureError };
@@ -188,6 +318,107 @@ export function createHandlers(): Handlers<DeltasticRequests> {
         }
         const { diff, rootA, rootB, summary } = tree;
         return exportTree({ diff, rootA, rootB, options: summary.options, names, style: summary.style }, format);
+      },
+    },
+
+    tableLayout: {
+      priority: 'page',
+      run({ changesOnly, expanded }) {
+        tableLayout = requireTable().layout(changesOnly, new Set(expanded));
+        layoutId++;
+        return { layoutId, totalRows: tableLayout.totalRows, changes: requireTable().changeCount };
+      },
+    },
+
+    tableRows: {
+      priority: 'page',
+      run({ layoutId: id, from, count, columns }) {
+        const rows = requireTableLayout(id).rows(
+          from,
+          Math.min(count, MAX_TREE_ROWS_PER_REQUEST),
+          columns.slice(0, MAX_COLUMNS_PER_REQUEST),
+        );
+        return { from, rows };
+      },
+    },
+
+    tableRuler: {
+      priority: 'page',
+      run({ layoutId: id, buckets }) {
+        const marks = requireTableLayout(id).ruler(Math.min(Math.max(0, Math.floor(buckets)), MAX_RULER_BUCKETS));
+        return withTransfer(marks, [marks.buffer]);
+      },
+    },
+
+    tableColumns: {
+      priority: 'page',
+      run() {
+        return requireTable().columns();
+      },
+    },
+
+    tableLocate: {
+      priority: 'page',
+      run({ layoutId: id, number }) {
+        const current = requireTableLayout(id);
+        const at = requireTable().locate(number);
+        return at ? { row: at.merged < 0 ? -1 : current.rowOf(at.merged), column: at.column } : null;
+      },
+    },
+
+    tableChanges: {
+      priority: 'page',
+      run({ from, count, filter, group }) {
+        const only = group === null ? null : (requireTablePatterns().members[group] ?? []);
+        return {
+          from,
+          entries: requireTable().changes(from, Math.min(count, MAX_CHANGES_PER_REQUEST), filter, only),
+        };
+      },
+    },
+
+    tableCounts: {
+      priority: 'page',
+      run() {
+        return requireTable().counts();
+      },
+    },
+
+    tablePatterns: {
+      priority: 'work',
+      run({ limit }) {
+        const { groups } = requireTablePatterns();
+        return { groups: groups.slice(0, Math.min(limit, MAX_PATTERN_GROUPS)), total: groups.length };
+      },
+    },
+
+    tableHeatmap: {
+      priority: 'work',
+      run({ buckets }) {
+        const heatmap = tableHeatmap(requireTable(), Math.min(Math.max(1, Math.floor(buckets)), MAX_HEATMAP_BUCKETS));
+        return withTransfer(heatmap, [heatmap.changed.buffer, heatmap.added.buffer, heatmap.removed.buffer]);
+      },
+    },
+
+    tableSheet: {
+      priority: 'work',
+      run({ index }) {
+        const sheet = sheets?.[index];
+        if (!sheet) {
+          throw new Error(`no sheet ${index} in this comparison`);
+        }
+        showTable(sheet);
+        return sheet.summary;
+      },
+    },
+
+    tableExport: {
+      priority: 'work',
+      run({ format, names }) {
+        if (!table) {
+          throw new Error('no table comparison loaded');
+        }
+        return exportTable(requireTable(), format, names, table.summary.options);
       },
     },
 

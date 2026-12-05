@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
+import { isWorkbookName } from '../core/formats/xlsx/workbook.ts';
 import { LIMITS } from '../core/limits.ts';
 import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
 import { DEFAULT_STRUCTURE_SETTINGS } from '../core/diff/tree/compare.ts';
@@ -11,6 +12,7 @@ import { EMPTY_SLOT, inputToFile, sameInput, slotInput, type Input, type SlotSta
 import { OptionsBar } from './OptionsBar.tsx';
 import { BytesResult } from './text/BytesResult.tsx';
 import { TextResult } from './text/TextResult.tsx';
+import { TableResult } from './table/TableResult.tsx';
 import { TreeResult } from './tree/TreeResult.tsx';
 import { useComparison, type CompareSettings } from './useComparison.ts';
 
@@ -27,6 +29,8 @@ export function ComparePage() {
   const b = useMemo(() => slotInput(slotB), [slotB]);
   const [settings, setSettings] = useState<CompareSettings>(DEFAULT_SETTINGS);
   const [largeWarning, setLargeWarning] = useState<string | null>(null);
+  // Excel: the sheet shown last, shown again when the same files are compared again (e.g. with other options)
+  const [sheet, setSheet] = useState<string | null>(null);
   const { state, start, cancel } = useComparison();
   // the inputs of the last comparison: changing settings re-runs it, changing inputs waits for "Compare"
   const lastRun = useRef<{ a: Input; b: Input } | null>(null);
@@ -36,7 +40,9 @@ export function ComparePage() {
     const fileA = inputToFile(inputA, 'A');
     const fileB = inputToFile(inputB, 'B');
     const largest = Math.max(fileA.size, fileB.size);
-    if (!confirmed && largest > LIMITS.text.softBytes && largest <= LIMITS.text.hardBytes) {
+    // Excel files are compressed: they need more work per byte
+    const limits = isWorkbookName(fileA.name) || isWorkbookName(fileB.name) ? LIMITS.xlsx : LIMITS.text;
+    if (!confirmed && largest > limits.softBytes && largest <= limits.hardBytes) {
       setLargeWarning(
         `These files are large (${formatBytes(fileA.size)} and ${formatBytes(fileB.size)}). Comparing them may take ` +
           'a while and needs a lot of memory.',
@@ -88,7 +94,16 @@ export function ComparePage() {
       <OptionsBar settings={settings} onChange={changeSettings} />
 
       <div className="actions">
-        <button type="button" disabled={!a || !b || running} onClick={() => a && b && run(a, b, settings, false)}>
+        <button
+          type="button"
+          disabled={!a || !b || running}
+          onClick={() => {
+            setSheet(null);
+            if (a && b) {
+              run(a, b, settings, false);
+            }
+          }}
+        >
           Compare
         </button>
         {running && (
@@ -115,7 +130,7 @@ export function ComparePage() {
         {state.status === 'cancelled' && <p>Cancelled.</p>}
         {state.status === 'failed' && <p className="error">The comparison failed: {state.message}</p>}
         {state.status === 'done' && state.result.kind === 'bytes' && (
-          <BytesResult reason={state.result.reason} bytes={state.result.bytes} />
+          <BytesResult reason={state.result.reason} bytes={state.result.bytes} problem={state.result.problem} />
         )}
       </section>
 
@@ -138,6 +153,17 @@ export function ComparePage() {
           onMatchByKey={({ path, key }) => changeSettings(withArrayRule(settings, { path, mode: 'key', key }))}
         />
       )}
+      {state.status === 'done' && state.result.kind === 'table' && (
+        <TableResult
+          key={state.run}
+          client={state.client}
+          summary={state.result.summary}
+          names={state.names}
+          onMatchByKey={(column) => changeSettings(withKeyColumns(settings, [column]))}
+          preferredSheet={sheet}
+          onSheet={setSheet}
+        />
+      )}
     </>
   );
 }
@@ -147,6 +173,13 @@ function withArrayRule(settings: CompareSettings, rule: ArrayRule): CompareSetti
   const { structure } = settings;
   const arrays = [...structure.options.arrays.filter((existing) => existing.path !== rule.path), rule];
   return { ...settings, structure: { ...structure, options: { ...structure.options, arrays } } };
+}
+
+/** The settings with rows matched by these columns. */
+function withKeyColumns(settings: CompareSettings, keyColumns: string[]): CompareSettings {
+  const { structure } = settings;
+  const table = { ...structure.table, options: { ...structure.table.options, keyColumns } };
+  return { ...settings, structure: { ...structure, table } };
 }
 
 const PHASES: Record<string, string> = {

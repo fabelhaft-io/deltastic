@@ -18,4 +18,16 @@ export const LIMITS = {
    * with a note.
    */
   tree: { hardBytes: 60 * MiB },
+  /**
+   * the table comparison holds both tables (one string per cell), the merged rows and, once asked for, the patterns:
+   * ~13 bytes of heap per byte of CSV (bench:table, 50 MiB per side ~670 MiB)
+   */
+  table: { hardBytes: 100 * MiB },
+  /**
+   * Excel: the size of each `.xlsx` file, and what the parts of both may unpack to in all (the real limit - sheet
+   * XML is ~20 times larger than the file). The comparison keeps ~1.2 bytes of heap per unpacked byte and reads
+   * ~20 MiB of sheet XML per second (bench:xlsx, 400k rows per side: 256 MiB unpacked, ~290 MiB heap, ~13 s).
+   * 500 MiB is about 800k rows of six columns in all: ~600 MiB heap, ~25 s. Soft: a 10 MiB file takes ~10 s.
+   */
+  xlsx: { softBytes: 10 * MiB, hardBytes: 50 * MiB, unpackBytes: 500 * MiB },
 } as const;

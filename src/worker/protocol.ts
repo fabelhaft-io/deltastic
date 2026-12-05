@@ -13,6 +13,16 @@ import type { TreeChangeKind } from '../core/diff/tree/diff.ts';
 import type { TreeChangeEntry, TreeChangeFilter, TreeRow } from '../core/diff/tree/view.ts';
 import type { TreeExportFormat } from '../core/diff/tree/export.ts';
 import type { PatternGroup } from '../core/analyze/patterns.ts';
+import type { TableHeatmap } from '../core/analyze/table.ts';
+import type { TableSummary } from '../core/diff/table/compare.ts';
+import type { TableExportFormat } from '../core/diff/table/export.ts';
+import type {
+  TableChangeEntry,
+  TableChangeFilter,
+  TableChangeKind,
+  TableColumnInfo,
+  TableRow,
+} from '../core/diff/table/view.ts';
 
 /** What one request type takes and returns. */
 export interface RequestSpec {
@@ -23,10 +33,15 @@ export interface RequestSpec {
 export type CompareResult =
   /** `structureError`: the files are JSON but one has a syntax error, so they were compared as text */
   | { kind: 'text'; summary: TextSummary; reformat: ReformatInfo; structureError: string | null }
-  /** JSON / JSON5 compared by structure */
+  /** JSON / JSON5 / XML compared by structure */
   | { kind: 'tree'; summary: TreeSummary }
-  /** not compared as text: a binary file, or above the hard size limit - only byte by byte */
-  | { kind: 'bytes'; reason: 'binary' | 'too-large'; bytes: BytesComparison };
+  /** CSV / TSV or Excel sheets compared as tables (for a workbook: the summary of the first sheet with changes) */
+  | { kind: 'table'; summary: TableSummary }
+  /**
+   * not compared as text: a binary file, or above the hard size limit - only byte by byte; `problem`: why, if it
+   * says more than `reason` (e.g. a workbook that can't be read)
+   */
+  | { kind: 'bytes'; reason: 'binary' | 'too-large'; bytes: BytesComparison; problem: string | null };
 
 export interface LayoutInfo {
   layoutId: number;
@@ -85,6 +100,31 @@ export type DeltasticRequests = {
   treePatterns: { params: { limit: number }; result: { groups: PatternGroup[]; total: number } };
   /** the changes as a file: JSON, CSV or JSON Patch */
   treeExport: { params: { format: TreeExportFormat; names: { a: string; b: string } }; result: Blob };
+  // the grid of a table comparison
+  /** `changesOnly`: unchanged rows folded (but around changes); `expanded`: folds opened (their ids) */
+  tableLayout: { params: { changesOnly: boolean; expanded: number[] }; result: LayoutInfo };
+  /** rows with the cells of the given merged columns (at most `MAX_COLUMNS_PER_REQUEST`) */
+  tableRows: {
+    params: { layoutId: number; from: number; count: number; columns: number[] };
+    result: { from: number; rows: TableRow[] };
+  };
+  tableRuler: { params: { layoutId: number; buckets: number }; result: Uint8Array };
+  /** the merged columns, for the grid header */
+  tableColumns: { params: Record<string, never>; result: TableColumnInfo[] };
+  /** where change `number` (1-based) is in a layout: display row (-1 for a column change) and merged column */
+  tableLocate: { params: { layoutId: number; number: number }; result: { row: number; column: number } | null };
+  tableChanges: {
+    params: { from: number; count: number; filter: TableChangeFilter; group: number | null };
+    result: { from: number; entries: TableChangeEntry[] };
+  };
+  tableCounts: { params: Record<string, never>; result: Record<TableChangeKind, number> };
+  /** change patterns per column, largest first */
+  tablePatterns: { params: { limit: number }; result: { groups: PatternGroup[]; total: number } };
+  /** changes per region: at most `buckets` row buckets × all columns */
+  tableHeatmap: { params: { buckets: number }; result: TableHeatmap };
+  /** switches to another sheet of a workbook comparison: its summary; layouts and patterns start over */
+  tableSheet: { params: { index: number }; result: TableSummary };
+  tableExport: { params: { format: TableExportFormat; names: { a: string; b: string } }; result: Blob };
   /** `context: null` shows all lines */
   layout: { params: { mode: ViewMode; context: number | null; expanded: number[] }; result: LayoutInfo };
   rows: { params: { layoutId: number; from: number; count: number }; result: { from: number; rows: Row[] } };

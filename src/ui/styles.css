@@ -1154,3 +1154,239 @@ button.chip.pattern-chip {
   font-family: var(--mono);
   font-size: 0.8125rem;
 }
+
+/* --- table comparison --------------------------------------------------------------------------------------- */
+
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.table-frame {
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  overflow: hidden;
+}
+
+.table-frame .tree-body {
+  border: none;
+  border-radius: 0;
+}
+
+.table-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  /* as high as the rows (set by TableDiffView), at most 70 % of the window */
+  height: min(70vh, max(var(--content-height, 70vh), 3rem));
+  overflow: auto;
+}
+
+.table-viewport {
+  left: 0;
+  width: 100%;
+}
+
+.table-row {
+  position: relative;
+  display: flex;
+  height: 24px; /* ROW_HEIGHT in TableDiffView.tsx */
+  line-height: 24px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+  box-sizing: border-box;
+}
+
+.table-head {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.table-gutter {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 96px; /* GUTTER_WIDTH in TableDiffView.tsx */
+  box-sizing: border-box;
+  padding: 0 0.75ch;
+  border: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  text-align: right;
+}
+
+.table-head .table-gutter {
+  background: var(--surface);
+}
+
+.table-row.added .table-gutter {
+  color: var(--changed-b);
+}
+
+.table-row.removed .table-gutter {
+  color: var(--changed-a);
+}
+
+.table-cells {
+  display: flex;
+  flex: none;
+}
+
+.table-cell {
+  flex: none;
+  width: 180px; /* COLUMN_WIDTH in TableDiffView.tsx */
+  box-sizing: border-box;
+  padding: 0 0.75ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+button.table-cell {
+  border-top: none;
+  border-bottom: none;
+  border-left: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.table-cell.changed {
+  background: var(--bg-b);
+}
+
+.table-cell.changed .old {
+  color: var(--changed-a);
+  text-decoration: line-through;
+}
+
+.table-cell.changed .arrow {
+  padding: 0 0.5ch;
+  color: var(--muted);
+}
+
+.table-row.added .table-cell,
+.table-cell.added {
+  background: var(--bg-b);
+}
+
+.table-row.removed .table-cell,
+.table-cell.removed {
+  background: var(--bg-a);
+}
+
+.table-head .table-cell.added {
+  color: var(--changed-b);
+}
+
+.table-head .table-cell.removed {
+  color: var(--changed-a);
+}
+
+.table-cell.ignored {
+  color: var(--muted);
+}
+
+.table-row.current,
+.table-cell.current {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.table-row.fold {
+  padding-left: calc(96px + 1ch);
+  color: var(--muted);
+}
+
+.table-row.fold button.link {
+  font: inherit;
+}
+
+.key-mark {
+  color: var(--accent);
+  font-size: 0.75em;
+  text-transform: uppercase;
+}
+
+.column-count {
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.tree-change.table-change {
+  grid-template-columns: 7ch 15ch minmax(8ch, 0.7fr) minmax(8ch, 0.7fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.table-heatmap header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.table-heatmap h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.table-heatmap canvas {
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: 0.25rem;
+}
+
+.heatmap-hover {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+}
+
+/* Excel: one tab per sheet */
+.sheet-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-tabs button {
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: inherit;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+
+.sheet-tabs button[aria-selected='true'] {
+  background: var(--surface);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.sheet-tabs .count {
+  font-size: 0.8em;
+  opacity: 0.75;
+  margin-left: 0.25rem;
+}
+
+.sheet-tabs button.changed .count {
+  color: var(--changed);
+  opacity: 1;
+}

@@ -92,7 +92,10 @@ test('ignores paths and reports invalid options', async ({ page }) => {
   await compareTexts(page, JSON.stringify(ORDER), JSON.stringify(changed));
   await expect(page.getByTestId('tree-changes')).toContainText('$.meta.updated');
 
-  const ignore = page.getByLabel(/^Ignore/).and(page.getByRole('textbox'));
+  const ignore = page
+    .getByTestId('structure-options')
+    .getByLabel(/^Ignore/)
+    .and(page.getByRole('textbox'));
   await ignore.fill('meta/updated');
   await ignore.press('Enter');
   await expect(page.getByRole('alert')).toContainText('"meta/updated" is no JSON Pointer');

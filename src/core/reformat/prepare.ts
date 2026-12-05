@@ -45,9 +45,10 @@ export const DEFAULT_REFORMAT_SETTINGS: ReformatSettings = {
  * - `no-format`: neither side has a structured format
  * - `formats-differ`: the sides have different formats
  * - `error`: a side has a syntax error, both are compared as plain text
+ * - `workbook`: Excel workbooks, compared as text: their sheets as tab-separated values
  */
 export type ReformatReason =
-  'off' | 'chosen' | 'minified' | 'delimiters' | 'not-minified' | 'no-format' | 'formats-differ' | 'error';
+  'off' | 'chosen' | 'minified' | 'delimiters' | 'not-minified' | 'no-format' | 'formats-differ' | 'error' | 'workbook';
 
 export interface CsvInfo {
   /** detected per side (`,` if none was found) */

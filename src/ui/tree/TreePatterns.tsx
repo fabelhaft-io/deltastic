@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react';
 import { describeFinding, type PatternGroup } from '../../core/analyze/patterns.ts';
-import type { WorkerClient } from '../../worker/client.ts';
-import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { formatNumber } from '../format.ts';
 import { ignorable, messageOf } from '../text/requests.ts';
 import { SIGNS } from './kinds.ts';
@@ -11,31 +9,35 @@ const FIRST_GROUPS = 8;
 const MAX_GROUPS = 500;
 
 interface TreePatternsProps {
-  client: WorkerClient<DeltasticRequests>;
+  /** the groups, largest first (at most `limit`) */
+  load: (limit: number) => Promise<{ groups: PatternGroup[] }>;
+  /** what the groups are, after the heading */
+  note: string;
   /** the group the change list is filtered to */
   selected: PatternGroup | null;
   onSelect: (group: PatternGroup) => void;
 }
 
 /**
- * What the changes have in common: grouped by path (array indices as `[*]`), with what each group's changes share
- * ("all +5.0 %"). Only groups of two or more; a click shows the group's changes in the list.
+ * What the changes have in common: grouped by path (array indices as `[*]`) or table column, with what each group's
+ * changes share ("all +5.0 %"). Only groups of two or more; a click shows the group's changes in the list.
  */
-export function TreePatterns({ client, selected, onSelect }: TreePatternsProps) {
+export function TreePatterns({ load, note, selected, onSelect }: TreePatternsProps) {
   const [groups, setGroups] = useState<PatternGroup[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
-    client
-      .request('treePatterns', { limit: MAX_GROUPS })
+    load(MAX_GROUPS)
       .then(({ groups: all }) => setGroups(all.filter((group) => group.count > 1)))
       .catch((reason: unknown) => {
         if (!ignorable(reason)) {
           setError(messageOf(reason));
         }
       });
-  }, [client]);
+    // loaded once per result: the component is keyed by the comparison
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (error) {
     return <p className="error">{error}</p>;
@@ -48,7 +50,7 @@ export function TreePatterns({ client, selected, onSelect }: TreePatternsProps) 
     <section className="tree-patterns" aria-label="Patterns" data-testid="tree-patterns">
       <header>
         <h3>Patterns</h3>
-        <span className="note">changes at the same path in every element, and what they have in common</span>
+        <span className="note">{note}</span>
       </header>
       <ul>
         {shown.map((group) => (

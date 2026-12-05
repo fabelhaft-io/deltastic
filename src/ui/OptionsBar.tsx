@@ -6,6 +6,8 @@ import type { Indent } from '../core/reformat/output.ts';
 import { useState } from 'react';
 import { formatArrayRules, parseArrayRules, parseIgnorePaths, type TreeDiffOptions } from '../core/normalize/tree.ts';
 import type { XmlNamespaces } from '../core/formats/xml/parse.ts';
+import type { HeaderSetting } from '../core/formats/csv/table.ts';
+import type { TableDiffOptions } from '../core/diff/table/diff.ts';
 import type { CompareSettings } from './useComparison.ts';
 
 interface OptionsBarProps {
@@ -23,6 +25,9 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
   const setStructure = (next: Partial<TreeDiffOptions>) =>
     onChange({ ...settings, structure: { ...structure, options: { ...structure.options, ...next } } });
   const structureOff = !structure.enabled;
+  const { table } = structure;
+  const setTable = (next: Partial<TableDiffOptions>) =>
+    onChange({ ...settings, structure: { ...structure, table: { ...table, options: { ...table.options, ...next } } } });
 
   return (
     <div className="options-bar">
@@ -118,7 +123,7 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
       </fieldset>
 
       <fieldset className="options" data-testid="structure-options">
-        <legend>Structure (JSON, XML)</legend>
+        <legend>Structure (JSON, XML, CSV, Excel)</legend>
         <label>
           Compare{' '}
           <select
@@ -197,8 +202,84 @@ export function OptionsBar({ settings, onChange }: OptionsBarProps) {
           }}
         />
       </fieldset>
+
+      <fieldset className="options" data-testid="table-options">
+        <legend>Tables (CSV, Excel)</legend>
+        <label>
+          Header row{' '}
+          <select
+            value={table.header}
+            disabled={structureOff}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                structure: { ...structure, table: { ...table, header: event.target.value as HeaderSetting } },
+              })
+            }
+          >
+            <option value="auto">detect</option>
+            <option value="yes">first row</option>
+            <option value="no">none</option>
+          </select>
+        </label>
+        <TextOption
+          label="Key columns"
+          placeholder="sku, store"
+          title="Columns that identify a row, separated by commas: rows are matched by them, their order doesn't count. Empty: rows are compared by position."
+          disabled={structureOff}
+          value={table.options.keyColumns.join(', ')}
+          parse={(text) => () => setTable({ keyColumns: columnList(text) })}
+        />
+        <TextOption
+          label="Ignore columns"
+          placeholder="updated_at"
+          title="Columns left out of the comparison, separated by commas"
+          disabled={structureOff}
+          value={table.options.ignoreColumns.join(', ')}
+          parse={(text) => () => setTable({ ignoreColumns: columnList(text) })}
+        />
+        <label>
+          <input
+            type="checkbox"
+            checked={table.options.ignoreCase}
+            disabled={structureOff}
+            onChange={(event) => setTable({ ignoreCase: event.target.checked })}
+          />{' '}
+          Ignore case
+        </label>
+        <label title="Spaces at the start and end of a value don't count">
+          <input
+            type="checkbox"
+            checked={table.options.trimWhitespace}
+            disabled={structureOff}
+            onChange={(event) => setTable({ trimWhitespace: event.target.checked })}
+          />{' '}
+          Trim spaces
+        </label>
+        <label title="Excel: compare the formulas of cells that have one (=SUM(B2:B9)) instead of their values - also as text">
+          <input
+            type="checkbox"
+            checked={table.formulas}
+            onChange={(event) =>
+              onChange({
+                ...settings,
+                structure: { ...structure, table: { ...table, formulas: event.target.checked } },
+              })
+            }
+          />{' '}
+          Formulas
+        </label>
+      </fieldset>
     </div>
   );
+}
+
+/** Column names separated by commas. */
+function columnList(text: string): string[] {
+  return text
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '');
 }
 
 interface TextOptionProps {

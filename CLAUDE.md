@@ -8,14 +8,16 @@ Guidance for Claude Code when working in this repository.
 files. Instead of only comparing lines, it parses both files into a common structure, normalizes them and reports
 changes by path / key / cell. Anyone can clone and run it locally; a hosted version is the same static build.
 
-**Current state: M1 (text diff), M2 (Reformat) and M3 (structural JSON diff).** Any two text files (or pasted
-text) are compared line by line with a word diff inside changed lines, shown in a windowed side-by-side / unified
-view with folding, change navigation, search, a keyboard cursor, horizontal scrolling, an overview ruler, a line
-detail panel and a "changed values" list. JSON, JSON5, XML and CSV / TSV can be reformatted (pretty-printed,
-canonical, or for CSV normalized in one of three layouts) before the line diff. **JSON / JSON5** files are compared
-by structure by default (see "Structural diff"): a tree collapsed to the changes, a change list, change patterns
-and exports (JSON, CSV, JSON Patch). Binary files and files above the hard limit fall back to a byte comparison
-(`core/diff/bytes.ts`). XML and tables have no structural diff yet. Follow the stack
+**Current state: M1 (text diff), M2 (Reformat), M3 / M4 (structural JSON / XML diff) and M5 (tables).** Any two
+text files (or pasted text) are compared line by line with a word diff inside changed lines, shown in a windowed
+side-by-side / unified view with folding, change navigation, search, a keyboard cursor, horizontal scrolling, an
+overview ruler, a line detail panel and a "changed values" list. JSON, JSON5, XML and CSV / TSV can be reformatted
+(pretty-printed, canonical, or for CSV normalized in one of three layouts) before the line diff. **JSON / JSON5 /
+XML** files are compared by structure by default (see "Structural diff"): a tree collapsed to the changes, a change
+list, change patterns and exports (JSON, CSV, JSON Patch for JSON). **CSV / TSV and Excel (`.xlsx`)** are compared
+as tables by default (see "Table diff"): a windowed grid, a change list, patterns per column, a cell heatmap, one
+tab per sheet. Binary files and files above the hard limit fall back to a byte comparison
+(`core/diff/bytes.ts`). Follow the stack
 and layout below; if a decision here turns out to be wrong, change this file in the same commit. The order of
 work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 
@@ -64,10 +66,18 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
     (`core/diff/text/words.ts`) uses the same sequence diff on tokens.
   - JSON5: **own lexer** (`core/reformat/json.ts`, shared by Reformat and the tree parser), not `json5`: it
     streams, keeps number literals exact and reports errors with line / column like the rest.
-  - XML: `fast-xml-parser` - runs in a worker (`DOMParser` is **not** available in Web Workers)
-  - CSV / TSV: `papaparse` (MIT) - runs in a worker, streaming, delimiter detection
-  - Excel: `exceljs` (MIT). Note: the SheetJS community edition on the npm registry is outdated; current versions are
-    only published on SheetJS' own CDN - don't add it without discussing that first.
+  - XML: **own tokenizer** (`core/reformat/xml.ts`, shared by Reformat, the tree parser and the Excel reader), not
+    `fast-xml-parser`: streaming, positioned errors, no DTD processing (`DOMParser` is not available in workers
+    anyway).
+  - CSV / TSV: **own streaming tokenizer** (`CsvTokenizer` in `core/reformat/csv.ts`, shared by Reformat and the
+    table model), not Papa Parse: one tokenizer for both paths, resumable at any chunk boundary, lines counted for
+    the grid's row labels.
+  - Excel: **own reader** (`core/formats/xlsx/`), not ExcelJS: a minimal zip reader (central directory, ZIP64,
+    stored / deflated entries unpacked with the platform's `DecompressionStream('deflate-raw')`) plus the XML
+    tokenizer, sheet by sheet, streaming. ExcelJS is ~1 MB, reads the whole workbook into one object per cell and
+    knows nothing of our budget; we only need values, formulas and date formats. The SheetJS community edition on
+    the npm registry is outdated (current versions only on SheetJS' own CDN) - don't add it without discussing that
+    first.
   - text view: an own windowed diff view for every size (see "Streaming view"). CodeMirror 6 with
     `@codemirror/merge` for small files is an **open question** (editing, search, syntax highlighting vs. a second
     view to maintain; it also needs `style-src` checks under our CSP) - not added.
@@ -108,19 +118,22 @@ file A, file B -> detect format -> parse -> normalize -> diff -> Change[] -> ana
 ```
 src/
   core/                 # framework-free, no DOM: runs in the worker, in tests and (later) in a CLI
-    model/              # TaskContext (checkpoint / progress / cancel); tree.ts: JsonNode, PathRef, JSON Pointers
+    model/              # TaskContext (checkpoint / progress / cancel); tree.ts: JsonNode, PathRef, JSON Pointers;
+                        #   table.ts: Table; hash.ts: 53-bit string hashes (trees and table rows)
     formats/            # one module per format -> model; text/: decoding (BOM, UTF-8, windows-1252), line splitting;
-                        #   json/parse.ts: JSON / JSON5 -> tree
+                        #   json/parse.ts: JSON / JSON5 -> tree; xml/parse.ts: XML -> tree; csv/table.ts: CSV ->
+                        #   Table; xlsx/: zip reader, workbook reader (sheets -> tables), as text, a test writer
     reformat/           # lexers + pretty-printers / canonicalizers for the text view
     normalize/          # tree.ts: options (ignore paths, key case, empty = missing, array rules) + subtree hashes
     diff/               # bytes, sequence (the line / token diff); text/: compare, word diff, layout (rows, folds,
                         #   ruler, navigation, line <-> row), search, changes (the "changed values" list);
                         #   tree/: diff, view (change tree, layout, ruler, change list), compare, export;
-                        #   later tableDiff
+                        #   table/: diff, keys (key column suggestion), view (grid layout, change list), compare,
+                        #   workbook (sheets), export
     limits.ts           # soft / hard size limits per format (measured with bench/)
     analyze/            # aggregates for the views: patterns.ts (change patterns), keys.ts (array key
-                        #   suggestions); later schema, stats, heatmap
-                        # (exports live next to their diff for now: diff/tree/export.ts)
+                        #   suggestions), table.ts (patterns per column, cell heatmap); later schema, stats
+                        # (exports live next to their diff: diff/tree/export.ts, diff/table/export.ts)
   worker/               # owns the data, parses + diffs, answers page requests, posts progress
     protocol.ts         # message types + the request map, shared by UI and worker (see "Worker protocol")
     dispatcher.ts       # worker side: work queue, priorities, supersede, cancel, throttled progress
@@ -132,6 +145,9 @@ src/
                         #   SearchBar, ChangesList; useWindowedList / usePages (windowing + page cache, shared)
     tree/               # structural result: TreeResult (summary, suggestions, exports), TreePatterns,
                         #   TreeDiffView (windowed change tree + Ruler), TreeChangesList
+    table/              # table result: TableResult (sheet tabs, summary, key suggestion, exports), TableDiffView
+                        #   (grid windowed in both directions), TableHeatmap, TableChangesList; patterns reuse
+                        #   TreePatterns
 e2e/                    # Playwright tests against the production build (privacy / CSP, end to end)
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
@@ -151,8 +167,12 @@ bench/                  # generators for large synthetic files + time / memory m
   parent path plus A's key / index (so the change sits under the element it belongs to). `pathA` is the place in A
   (for `added`: A's parent path plus B's key / index, which JSON Patch needs with `ignoreKeyCase`).
 - **Paths are JSON Pointers** (RFC 6901) for trees, so the JSON Patch export needs no translation. The UI may
-  render them more readably (`$.items[3].price`, XPath-like for XML). Tables use
-  `/<sheet>/<row key>/<column header>` (CSV without the sheet).
+  render them more readably (`$.items[3].price`, XPath-like for XML).
+- A **Table** (`core/model/table.ts`): column names (from the header row, or `column N`; made unique), the data rows
+  as `string[][]` (values as written; a short row has empty cells), per row where it is in the file (`lines`: the
+  CSV line it starts on, or the Excel row number) and the `unit` for labels (`line 12` / `row 12`). A table change
+  is addressed by row and column, not by a path: the row by its key values (or `line N` / `row N`), the column by
+  name.
 
 ### Format rules
 
@@ -165,9 +185,11 @@ bench/                  # generators for large synthetic files + time / memory m
   arrays, namespaces kept as prefixes or stripped (option). Attribute order is never a difference; sibling element
   order is (option to ignore). Disable entity expansion / enforce limits (billion-laughs).
 - **Excel**: sheets matched by name; one header row (configurable); rows matched by key column(s) chosen by the
-  user, by position otherwise; columns matched by header. Compare displayed values by default, formulas as an
-  option; dates as ISO strings; formatting is ignored. Only `.xlsx` for now (no `.xls` / `.ods`).
-- **CSV / TSV**: delimiter, header row and encoding detected, overridable; then the same rules as an Excel sheet.
+  user, by position otherwise; columns matched by header. Compare stored values by default (numbers as written,
+  `TRUE` / `FALSE`, errors like `#N/A`), formulas as an option; dates as ISO strings; formatting is ignored. Only
+  `.xlsx` / `.xlsm` for now (no `.xls` / `.ods`).
+- **CSV / TSV**: delimiter, header row and encoding detected (header and key columns overridable); then the same
+  rules as an Excel sheet.
 - **Text**: UTF-8 by default, honour a BOM; optional ignore whitespace / case / line endings. Any file, including
   the structured ones, can be compared as text.
 
@@ -182,8 +204,9 @@ identical settings before the line diff, so each change lands on its own line:
   sorted attributes, `<a/>` = `<a></a>`). Needs a parse, so format limits apply. Never sorts arrays or sibling
   elements.
 - XML: option one attribute per line; never touches whitespace in mixed content or under `xml:space="preserve"`.
-- CSV: one record per line (quoted newlines escaped), options aligned columns / one field per line. XLSX: sheets
-  rendered as TSV.
+- CSV: one record per line (quoted newlines escaped), options aligned columns / one field per line. XLSX "as text":
+  every sheet as tab-separated rows under a line `=== <sheet> ===` (`core/formats/xlsx/text.ts`; not Reformat
+  itself - a workbook has no text to reformat).
 - Minified input is detected and Reformat suggested. A banner states what was applied; line numbers refer to the
   formatted text. A syntax error never blocks the comparison: show it and fall back to the raw text diff.
 
@@ -218,8 +241,8 @@ How it is built:
   `<a></a>` -> `<a/>`. No DTD processing, so no entity expansion (billion laughs can't happen). The tokenizer
   (`createXmlTokenReader`) drives an `XmlHandler`: `XmlPrinter` for Reformat, `XmlTreeBuilder` for the structural
   diff; a handler reports problems with `XmlProblem`, which the reader turns into a positioned error.
-- **CSV / TSV** (`core/reformat/csv.ts`): own streaming RFC 4180 tokenizer (Papa Parse is for the table model in
-  M5), lenient like spreadsheet programs; the only error is a quoted field that never ends. The delimiter is
+- **CSV / TSV** (`core/reformat/csv.ts`): own streaming RFC 4180 tokenizer (`CsvTokenizer`, also read by the
+  table model), lenient like spreadsheet programs; the only error is a quoted field that never ends. The delimiter is
   detected per side, both sides are written with A's, quoted only where needed. Line breaks inside fields become
   `⏎`, so a record is always one line. Layouts (`csvLayout`): `records` (one per line), `aligned` (columns padded
   to the widest value of **both** sides, at most 40, so equal records stay equal lines; needs all records, limited
@@ -288,6 +311,52 @@ How it is built:
   are written as strings. Tested by applying the patch to random documents (also with `ignoreOrder`: equal up to
   order). The CSV shows paths in the document's `PathStyle`.
 
+### Table diff (CSV / TSV, Excel)
+
+- **When**: both sides are CSV / TSV (detected, or "CSV" chosen as the Reformat format; `bothTables`), or both are
+  Excel workbooks (`.xlsx` / `.xlsm`, or a zip with `xl/workbook.xml`; `bothWorkbooks` - checked first, before any
+  text path), and "Compare" is "by structure". An empty side counts as the other side's format. CSV: a broken file
+  (a quoted field that never ends) falls back to the text diff with the reason; Excel: a side that isn't a
+  readable workbook (or is encrypted) leaves only the byte comparison, with the reason. Excel "as text" renders the
+  sheets as TSV (see "Reformat").
+- **Reading**: CSV with the shared tokenizer into a `Table` (`core/formats/csv/table.ts`; blank lines skipped). The
+  header row: `auto` takes the first row if at least half of its fields are filled and none looks like a number,
+  or `yes` / `no`; B follows A's decision (unless A is empty), so both sides are read alike. Excel
+  (`core/formats/xlsx/workbook.ts`): the workbook's relationships lead to the sheets, shared strings (phonetic
+  runs skipped) and the styles (`cellXfs` with a date number format, built-in 14-22 / 45-47 or a custom format
+  with `d m y h s` outside quotes and brackets). Cells: shared / inline strings, numbers as written, booleans as
+  `TRUE` / `FALSE`, errors as written, dates as ISO (`2024-03-31`, `…T08:30:00`, `08:30:00`; 1900 and 1904
+  systems), formulas (option) as `=…` - shared formulas are shifted from their master cell (relative references
+  only, also into other sheets, not inside strings or names). Empty rows are skipped, the row numbers stay
+  Excel's. Everything unpacked is counted against `LIMITS.xlsx.unpackBytes` (both sides together), so a zip bomb
+  or a huge sheet stops with a message.
+- **Diff** (`core/diff/table/diff.ts`, `TableDiffOptions`: key columns, ignored columns, ignore case, trim spaces):
+  columns matched by name, in B's order with A-only columns after their A predecessor. Rows **by key** (a map of
+  the key values; duplicates paired n-th with n-th, reported; the order doesn't count; a removed row is placed
+  after the B partner of the row before it in A) or **by position** (the sequence diff on interned 53-bit row
+  hashes over the compared columns, like lines; `exact: false` if it hit its budget). Changed rows are compared
+  cell by cell. The result is struct-of-arrays: merged rows (`rowA` / `rowB` / `state`) and the changed columns
+  per row in CSR form (`cellStart` / `cellColumns`), no object per row or cell.
+- **Key suggestion** (`core/diff/table/keys.ts`): by position, if a column identifies the rows (filled in 90 %,
+  unique on both sides, half of B's values in A; `id`, `sku`, `ean`, … win ties) and pairs disagree on it, or a
+  removed row's value comes back in an added one, the summary offers "Match rows by <column>".
+- **Workbooks** (`core/diff/table/workbook.ts`): sheets matched by name, then ignoring case; two workbooks with one
+  sheet each are paired whatever the names. A sheet only in one workbook is compared with an empty one (all rows
+  added / removed). Every sheet is diffed up front; the summary of each carries the list of sheets with their
+  change counts, the worker switches the current sheet with `tableSheet`. The result opens on the first sheet with
+  changes, and comparing the same files again (other options) stays on the sheet shown.
+- **View** (`core/diff/table/view.ts`): change numbers are column changes first, then per merged row its changed
+  cells - or the row itself if added / removed. A `TableLayout` per "changed rows only" state folds unchanged runs
+  (1 row of context; a fold's id is its first merged row); `rows` requests ask for a window of rows **and** columns
+  (at most 200 columns), so wide tables are windowed both ways. The UI (`ui/table/`) labels rows with the file's own
+  numbering, highlights changed cells (old → new), marks added / removed rows and columns, and keeps the header
+  outside the scroll container.
+- **Patterns** (`core/analyze/table.ts`): the tree detectors per column (`ValuePair` with string scalars): "all
+  +5.0 %", "toys → games", plus groups for added / removed rows and columns. **Heatmap**: changes per region,
+  merged rows in at most 80 (UI) buckets × columns, drawn on a canvas.
+- **Exports** (`core/diff/table/export.ts`): JSON and CSV (number, kind, row, column, A, B); CSV values that would
+  start a formula (`=`, `@`, tab, CR, or `+` / `-` not followed by a number) get a `'` prefix.
+
 ### Visualizations
 
 Besides the tree (changes only + context) and the text diff:
@@ -297,7 +366,7 @@ Besides the tree (changes only + context) and the text diff:
   identical changes grouped, with detectors for value mappings (`"EUR" -> "€"` 300x), number shifts (all +5 %),
   type changes, null / empty.
 - **Icicle chart** of the structure coloured by change density; **schema diff** (fields, types, occurrence).
-- Tables: **cell heatmap** (downsampled) and **column statistics**.
+- Tables: **cell heatmap** (downsampled, done) and patterns per column (done); **column statistics** later.
 - Value views from a pattern group / column: **Sankey** for categories, **histogram / scatter** for numbers,
   **moves** for re-ordered elements.
 
@@ -322,7 +391,7 @@ V8, far away):
 1. **Memory of parsed structures.** `JSON.parse` / XML parsing yields roughly 3-10x the file size in objects
    (150-500 MB per 50 MB file). Desktop Chrome caps the JS heap at around 4 GB; mobile browsers, especially
    iOS Safari, kill tabs far earlier. Never hold more copies than needed. **Excel is the worst case**: an `.xlsx`
-   is a zip, 50 MB can unpack to 500 MB+ of XML, and ExcelJS creates one object per cell.
+   is a zip, and its sheet XML is ~20 times larger than the file - hence a separate limit on what it unpacks to.
 2. **Diff complexity.** Myers line diff is O(N*D): fine for large files with few differences, endless for large
    files that mostly differ - the sequence diff has a work budget and falls back to a coarser (inexact) result.
    LCS on arrays is O(n*m) - never on large arrays; match by key or by hash instead (linear).
@@ -358,6 +427,14 @@ Rules:
   ~400 MiB. XML (M4, the same records as elements with attributes): 50 MiB per side parse ~6 s (tokenizer ~1 s
   per side, the rest building and converting), ~1.5 GiB kept (~30 bytes per byte). Hence `LIMITS.tree.hardBytes` =
   60 MiB per file: larger JSON / XML is compared as text, with the reason shown. The text soft limit (25 MiB warning) applies too; check both in a browser before the first release.
+- **Table, measured** (M5; Node 24, `npm run bench:table`, six columns, every price +5 %, 1 % removed / added):
+  50 MiB of CSV per side read + diff ~4.6 s by position, ~2.9 s by key (B re-sorted), ~670 MiB kept (~13 bytes per
+  byte); 10 MiB ~0.5 s, ~135 MiB. Hence `LIMITS.table.hardBytes` = 100 MiB per file.
+- **Excel, measured** (M5; `npm run bench:xlsx`, the same records with a date column, rows by key): ~20 MiB of
+  sheet XML per second (the XML tokenizer is most of it), ~1.2 bytes of heap per unpacked byte. 400k rows per side
+  (13.6 MiB files, 256 MiB unpacked): ~13 s, ~290 MiB kept. `LIMITS.xlsx`: a warning above 10 MiB per file, refused
+  above 50 MiB, and at most 500 MiB unpacked for both sides (~800k rows of six columns, ~25 s, ~600 MiB) - the
+  real limit, since files compress very differently.
 - **Text, measured** (M1; Node 24 and Chromium on a desktop): soft limit **25 MiB**, hard limit **150 MiB** per
   file (`core/limits.ts`). Two 150 MiB files: read ~2 s, diff ~6 s (also in the worst case, thanks to the budget),
   ~300 MiB kept in the worker (about one byte per byte of input for ASCII text; non-Latin-1 text needs about
@@ -425,13 +502,17 @@ map from type to params and result; client and dispatcher are typed from it:
 ```ts
 type DeltasticRequests = {
   compare: { params: { a; b; names; options; reformat; structure: StructureSettings }; result: CompareResult }; // work
-  // CompareResult: { kind: 'text'; summary; reformat; structureError } | { kind: 'tree'; summary } | { kind: 'bytes' }
+  // CompareResult: { kind: 'text'; summary; reformat; structureError } | { kind: 'tree'; summary }
+  //   | { kind: 'table'; summary } | { kind: 'bytes'; reason; problem }
   layout: { params: { mode; context; expanded }; result: LayoutInfo };    // page: rebuilds rows, new layoutId
   rows: { params: { layoutId; from; count }; result: { from; rows: Row[] } };   // page, key 'rows'
   ruler / navigate / lineDetail / changeRow / changes / searchHit / formatted: ...   // page
   search: { params: { query; caseSensitive }; result: { searchId; total } };    // work, key 'search'
   treeLayout / treeRows / treeRuler / treeNodeOf / treeRowOf / treeChanges / treeCounts: ...  // page (tree view)
   treePatterns / treeExport: ...                                                 // work
+  tableLayout / tableRows / tableRuler / tableColumns / tableLocate / tableChanges / tableCounts: ...
+                                                                                 // page (table view)
+  tablePatterns / tableHeatmap / tableExport / tableSheet: ...                   // work
 };
 
 type ClientMessage =                                  // UI -> worker

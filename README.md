@@ -4,9 +4,10 @@ Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - 
 not just which lines differ, but which keys, elements and cells.
 
 > **Status: early development.** Text diffs work (side by side / unified, word diff, files up to 150 MB), JSON,
-> JSON5, XML and CSV can be reformatted before comparing, and JSON, JSON5 and XML are compared by structure (tree,
-> change list, change patterns, export as JSON, CSV or - for JSON - JSON Patch). Tables have no structural
-> comparison yet. This README describes what the tool is meant to become; features marked as planned don't exist yet.
+> JSON5, XML and CSV can be reformatted before comparing, JSON, JSON5 and XML are compared by structure (tree,
+> change list, change patterns, export as JSON, CSV or - for JSON - JSON Patch), and CSV / TSV and Excel files are
+> compared as tables (rows matched by key, changed cells, one tab per sheet, patterns per column, a heatmap). This
+> README describes what the tool is meant to become; features marked as planned don't exist yet.
 
 ## Why
 
@@ -54,7 +55,7 @@ minified files are detected automatically.
 
 - **Side by side** - both files next to each other, changes highlighted
 - **Tree** - the merged structure, collapsed to what changed
-- **Table** - for Excel sheets: rows matched by key, changed cells highlighted, added / removed rows marked
+- **Table** - for CSV and Excel sheets: rows matched by key, changed cells highlighted, added / removed rows marked
 - **Change list** - one line per change (path, old value, new value), exportable as JSON, CSV or JSON Patch
   (RFC 6902)
 

@@ -39,18 +39,20 @@ const QUOTE = 34;
 const LF = 10;
 const CR = 13;
 
-export class CsvFormatter implements TextSink {
+/**
+ * The streaming RFC 4180 tokenizer: text in, records out (`onRecord(fields, line)`, `line`: 1-based, where the
+ * record starts). Used by Reformat and by the table model.
+ */
+export class CsvTokenizer {
   private readonly delimiter: number;
-  private readonly output: string;
-  private readonly layout: CsvLayout;
-  private readonly unit: string;
-  private readonly lines: string[] = [];
+  private readonly onRecord: (fields: string[], line: number) => void;
 
   private state: FieldState = FieldState.Start;
   /** the previous chunk ended with CR: a LF at the start of the next one belongs to it */
   private skipLF = false;
   private parts: string[] = [];
   private record: string[] = [];
+  private recordLine = 1;
 
   /** input position, for the error of an unterminated quoted field */
   private consumed = 0;
@@ -59,18 +61,9 @@ export class CsvFormatter implements TextSink {
   private quoteLine = 0;
   private quoteColumn = 0;
 
-  /** fields with line breaks */
-  private lineBreaks = 0;
-  private header: string[] | null = null;
-  private headerChecked = false;
-  /** aligned: widest rendered field per column (capped) */
-  readonly widths: number[] = [];
-
-  constructor(options: CsvOptions) {
-    this.delimiter = options.delimiter.charCodeAt(0);
-    this.output = options.output;
-    this.layout = options.layout;
-    this.unit = indentUnit(options.indent);
+  constructor(delimiter: string, onRecord: (fields: string[], line: number) => void) {
+    this.delimiter = delimiter.charCodeAt(0);
+    this.onRecord = onRecord;
   }
 
   push(chunk: string): void {
@@ -84,12 +77,16 @@ export class CsvFormatter implements TextSink {
         // the line was counted at the CR
         i = 1;
         this.lineStart = this.consumed + 1;
+        this.recordLine = this.line;
       }
     }
     while (i < n) {
       const c = chunk.charCodeAt(i);
       switch (this.state) {
         case FieldState.Start:
+          if (this.record.length === 0) {
+            this.recordLine = this.line;
+          }
           if (c === QUOTE) {
             this.state = FieldState.Quoted;
             this.quoteLine = this.line;
@@ -150,7 +147,8 @@ export class CsvFormatter implements TextSink {
     this.consumed += n;
   }
 
-  end(): SinkResult {
+  /** Ends the last record; throws a `ReformatError` if a quoted field never ends. */
+  end(): void {
     if (this.state === FieldState.Quoted) {
       throw new ReformatError('quoted field is not closed', this.quoteLine, this.quoteColumn);
     }
@@ -159,16 +157,6 @@ export class CsvFormatter implements TextSink {
       this.endField('');
       this.endRecord();
     }
-    const notes: string[] = [];
-    if (this.lineBreaks > 0) {
-      notes.push(
-        `line breaks inside ${this.lineBreaks} ${this.lineBreaks === 1 ? 'field' : 'fields'} shown as ${LINE_BREAK_MARK}`,
-      );
-    }
-    if (this.layout === 'fields' && this.headerChecked) {
-      notes.push(this.header ? 'the first row holds the column names' : 'no header row found: columns are numbered');
-    }
-    return { lines: this.lines, eols: new Uint8Array(this.lines.length).fill(EOL.LF), notes };
   }
 
   /** Handles CR, LF or CRLF at `i` after a record; returns the index after it. */
@@ -200,6 +188,50 @@ export class CsvFormatter implements TextSink {
   private endRecord(): void {
     const record = this.record;
     this.record = [];
+    this.onRecord(record, this.recordLine);
+  }
+}
+
+export class CsvFormatter implements TextSink {
+  private readonly tokenizer: CsvTokenizer;
+  private readonly output: string;
+  private readonly layout: CsvLayout;
+  private readonly unit: string;
+  private readonly lines: string[] = [];
+
+  /** fields with line breaks */
+  private lineBreaks = 0;
+  private header: string[] | null = null;
+  private headerChecked = false;
+  /** aligned: widest rendered field per column (capped) */
+  readonly widths: number[] = [];
+
+  constructor(options: CsvOptions) {
+    this.tokenizer = new CsvTokenizer(options.delimiter, (record) => this.endRecord(record));
+    this.output = options.output;
+    this.layout = options.layout;
+    this.unit = indentUnit(options.indent);
+  }
+
+  push(chunk: string): void {
+    this.tokenizer.push(chunk);
+  }
+
+  end(): SinkResult {
+    this.tokenizer.end();
+    const notes: string[] = [];
+    if (this.lineBreaks > 0) {
+      notes.push(
+        `line breaks inside ${this.lineBreaks} ${this.lineBreaks === 1 ? 'field' : 'fields'} shown as ${LINE_BREAK_MARK}`,
+      );
+    }
+    if (this.layout === 'fields' && this.headerChecked) {
+      notes.push(this.header ? 'the first row holds the column names' : 'no header row found: columns are numbered');
+    }
+    return { lines: this.lines, eols: new Uint8Array(this.lines.length).fill(EOL.LF), notes };
+  }
+
+  private endRecord(record: string[]): void {
     switch (this.layout) {
       case 'records':
         this.lines.push(record.map((value) => this.render(value)).join(this.output));
@@ -256,7 +288,7 @@ export class CsvFormatter implements TextSink {
 }
 
 /** Column names, not data: all non-empty, all different, none a number. */
-function looksLikeHeader(record: string[]): boolean {
+export function looksLikeHeader(record: string[]): boolean {
   const names = record.map((value) => value.trim());
   return (
     names.length > 0 &&
