@@ -47,6 +47,8 @@ async function compareWorkbooks(page: Page) {
 }
 
 async function expectNoViolations(page: Page) {
+  // colours are checked as they end up, not halfway through a transition (a button turning enabled)
+  await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   const found = results.violations.map((violation) => ({
     rule: violation.id,
@@ -142,6 +144,15 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoViolations(page);
       await analysis.getByRole('tab', { name: 'Moves' }).click();
       await expect(analysis.getByTestId('moves-chart')).toBeVisible();
+      await expectNoViolations(page);
+    });
+
+    test('the start page and an example result on a phone', async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 740 });
+      await page.goto('./');
+      await expectNoViolations(page);
+      await page.getByTestId('welcome').getByRole('button', { name: 'Text', exact: true }).click();
+      await expect(page.getByTestId('diff-scroll')).toBeVisible();
       await expectNoViolations(page);
     });
 

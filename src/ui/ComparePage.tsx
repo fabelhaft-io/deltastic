@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_TEXT_DIFF_OPTIONS } from '../core/diff/text/compare.ts';
 import { isWorkbookName } from '../core/formats/xlsx/workbook.ts';
 import { LIMITS } from '../core/limits.ts';
@@ -6,6 +6,8 @@ import { DEFAULT_REFORMAT_SETTINGS } from '../core/reformat/prepare.ts';
 import { DEFAULT_STRUCTURE_SETTINGS } from '../core/diff/tree/compare.ts';
 import type { ArrayRule } from '../core/normalize/tree.ts';
 import type { Progress } from '../worker/client.ts';
+import { SwapIcon } from './brand/icons.tsx';
+import { EXAMPLES, type Example } from './examples.ts';
 import { FileSlot } from './FileSlot.tsx';
 import { formatBytes, formatNumber } from './format.ts';
 import { EMPTY_SLOT, inputToFile, sameInput, slotInput, type Input, type SlotState } from './inputs.ts';
@@ -22,7 +24,12 @@ const DEFAULT_SETTINGS: CompareSettings = {
   structure: DEFAULT_STRUCTURE_SETTINGS,
 };
 
-export function ComparePage() {
+interface ComparePageProps {
+  /** whether a result (or the progress towards one) is shown */
+  onResultShown: (shown: boolean) => void;
+}
+
+export function ComparePage({ onResultShown }: ComparePageProps) {
   const [slotA, setSlotA] = useState<SlotState>(EMPTY_SLOT);
   const [slotB, setSlotB] = useState<SlotState>(EMPTY_SLOT);
   const a = useMemo(() => slotInput(slotA), [slotA]);
@@ -35,6 +42,8 @@ export function ComparePage() {
   // the inputs of the last comparison: changing settings re-runs it, changing inputs waits for "Compare"
   const lastRun = useRef<{ a: Input; b: Input } | null>(null);
   const running = state.status === 'running';
+  const resultShown = state.status !== 'idle';
+  useEffect(() => onResultShown(resultShown), [onResultShown, resultShown]);
 
   function run(inputA: Input, inputB: Input, runSettings: CompareSettings, confirmed: boolean) {
     const fileA = inputToFile(inputA, 'A');
@@ -67,6 +76,15 @@ export function ComparePage() {
     }
   }
 
+  function tryExample(example: Example) {
+    const inputA: Input = { kind: 'text', text: example.a };
+    const inputB: Input = { kind: 'text', text: example.b };
+    setSlotA({ mode: 'text', file: null, text: example.a });
+    setSlotB({ mode: 'text', file: null, text: example.b });
+    setSheet(null);
+    run(inputA, inputB, settings, true);
+  }
+
   function changeSettings(next: CompareSettings) {
     setSettings(next);
     rerunIfShown(a, b, next);
@@ -88,10 +106,12 @@ export function ComparePage() {
             rerunIfShown(b, a, settings);
           }}
         >
-          ⇄
+          <SwapIcon />
         </button>
         <FileSlot label="Changed (B)" side="B" slot={slotB} onChange={setSlotB} />
       </section>
+
+      {state.status === 'idle' && !a && !b && <Welcome onExample={tryExample} />}
 
       <OptionsBar settings={settings} onChange={changeSettings} />
 
@@ -182,6 +202,36 @@ function withKeyColumns(settings: CompareSettings, keyColumns: string[]): Compar
   const { structure } = settings;
   const table = { ...structure.table, options: { ...structure.table.options, keyColumns } };
   return { ...settings, structure: { ...structure, table } };
+}
+
+/** The empty page: what the tool does, and examples to try. */
+function Welcome({ onExample }: { onExample: (example: Example) => void }) {
+  return (
+    <section className="welcome" aria-labelledby="welcome-heading" data-testid="welcome">
+      <h2 id="welcome-heading">Paste two texts or drop two files - nothing is uploaded</h2>
+      <ul className="features">
+        <li>
+          <strong>Text</strong> line by line and word by word, with search and folded unchanged lines - files up to 500
+          MB.
+        </li>
+        <li>
+          <strong>JSON, JSON5 and XML</strong> by structure: arrays matched by key, and patterns such as “every price
+          +5&nbsp;%”.
+        </li>
+        <li>
+          <strong>CSV and Excel</strong> as tables: rows matched by a key column, changed cells, statistics per column.
+        </li>
+      </ul>
+      <p className="examples">
+        <span>Try an example:</span>
+        {EXAMPLES.map((example) => (
+          <button key={example.id} type="button" className="secondary" onClick={() => onExample(example)}>
+            {example.label}
+          </button>
+        ))}
+      </p>
+    </section>
+  );
 }
 
 const PHASES: Record<string, string> = {

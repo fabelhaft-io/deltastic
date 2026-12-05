@@ -152,7 +152,9 @@ src/
     client.ts           # UI side: typed requests as promises, progress callbacks, cancel, terminate
     handlers.ts         # request type -> core function
     main.ts             # worker entry (started inline, see principle 1)
-  ui/                   # React: file input (drag & drop, paste), options, comparison state, pages (#/licenses)
+  ui/                   # React: file input (drag & drop, paste), options, comparison state, pages (#/licenses),
+                        #   styles.css (design tokens, see "Design"), examples.ts (the "Try an example" pairs)
+    brand/              # Logo (inline SVG delta), Wordmark, icons (inline SVG)
     text/               # text result: summary, TextDiffView (windowed rows), DiffRow, Ruler, LineDetail,
                         #   SearchBar, ChangesList; useWindowedList / usePages (windowing + page cache, shared)
     tree/               # structural result: TreeResult (summary, suggestions, exports), TreePatterns,
@@ -167,6 +169,7 @@ e2e/                    # Playwright tests against the production build (privacy
                         #   end); readme.shot.ts makes the README screenshots (npm run screenshots)
 docker/                 # nginx config of the Docker image (Dockerfile in the root)
 docs/screenshots/       # README images, generated
+docs/logo.svg           # logo for the README (mark + wordmark; public/favicon.svg is the mark alone)
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
@@ -417,8 +420,9 @@ Rules:
 
 - **Checked by axe** (`e2e/accessibility.spec.ts`, WCAG 2.1 A / AA): the start page, every kind of result (text,
   tree, table, Excel with tabs) and the licenses page, in light and dark mode. A new view or state gets a case
-  there. Text colours keep 4.5:1 on every background they appear on (the orange is `#a35200` in light mode for
-  that reason).
+  there. The start page and an example result are also checked at phone width. Text colours keep 4.5:1 on every
+  background they appear on (the orange is `#a35200` in light mode for that reason). The check waits until
+  running transitions end, so it sees the final colours.
 - **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
   view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
   the keys; the text view has its own cursor (see "Streaming view"); sheet tabs follow the ARIA tabs pattern (one
@@ -429,6 +433,29 @@ Rules:
 - **Dark mode** follows `prefers-color-scheme` (CSS variables); canvases read their colours when they draw and
   redraw when the scheme changes (`useColorScheme`).
 - Not planned: force-directed graphs, Venn diagrams, sunbursts, 3D.
+
+### Design
+
+- **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`,
+  `--accent-hover`, the change colours), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii
+  `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark
+  mode only overrides colours.
+- **Brand**: the wordmark is "deltastic" with "delta" as a gradient from A-orange to B-blue (`--changed-a` ->
+  `--changed-b`, a plain colour under `forced-colors`), next to a delta outline in the same gradient (`ui/brand/`).
+  System fonts only. The favicon and `docs/logo.svg` are the same mark with fixed colours.
+- **Buttons**: a plain `<button>` is the primary one (accent background); `secondary`, `link`, `chip`, `swap`
+  and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
+  are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
+  needs the same.
+- **Layout**: a top-to-bottom flow (header, slots, options, Compare, result); the header gets compact once a result
+  is shown (`onResultShown`). One breakpoint, `max-width: 40rem`: slots stack (the swap icon turns), the toolbars
+  wrap. No page scrolls sideways on a phone (`e2e/start.spec.ts`): wide content lives in its own scroll region,
+  and a scroll region that holds `.visually-hidden` text is `position: relative` (otherwise the absolutely
+  positioned text escapes it and widens the page).
+- **Empty page**: `Welcome` in `ComparePage` says what the tool does and offers three synthetic examples
+  (`ui/examples.ts`: text, JSON with a +5 % pattern, re-sorted CSV); it disappears once a side has input.
+- **Motion**: short colour transitions on controls, none under `prefers-reduced-motion`. Focus is a visible ring
+  (`:focus-visible`) on everything.
 
 ## Limits & performance
 
@@ -569,9 +596,8 @@ Text files above `LIMITS.text.indexBytes` (50 MiB) are compared without holding 
   network; check the quota first, delete it after the comparison and clean up leftovers on start. Not needed yet:
   the formatted lines replace the raw ones in the worker, so Reformat costs no extra memory; it becomes relevant
   with index mode, where the worker keeps no lines.
-- **Index mode** (planned, only if benchmarks call for it): keep offsets + hashes instead of content - per line for
-  text, per node (path, byte range, subtree hash from a streaming lexer) for JSON / XML - and read details with
-  `file.slice(start, end)` only for display.
+- **Index mode** for text: see "Index mode". The same per node (path, byte range, subtree hash from a streaming
+  lexer) for JSON / XML is not built: only if benchmarks call for it.
 
 ### Worker protocol
 
