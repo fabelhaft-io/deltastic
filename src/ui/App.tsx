@@ -40,15 +40,30 @@ export function App() {
         </h1>
         <p className="tagline">Compare text and files - line by line, word by word, and by structure.</p>
         <p className="privacy">Your files never leave this browser.</p>
-        <button
-          type="button"
-          className="theme-toggle"
-          title={`Switch to ${other} mode`}
-          aria-label={`Switch to ${other} mode`}
-          onClick={() => setTheme(other)}
-        >
-          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-        </button>
+        <div className="header-actions">
+          {/* the support link: only in the official build (`official.ts`) */}
+          {OFFICIAL && (
+            <a
+              className="support"
+              href={OPERATOR_SUPPORT}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Buy me a coffee on Ko-fi"
+            >
+              <span aria-hidden="true">☕</span> <span className="support-label">Support</span>
+              <span className="visually-hidden"> deltastic on Ko-fi (opens in a new tab)</span>
+            </a>
+          )}
+          <button
+            type="button"
+            className="theme-toggle"
+            title={`Switch to ${other} mode`}
+            aria-label={`Switch to ${other} mode`}
+            onClick={() => setTheme(other)}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+        </div>
       </header>
 
       <main>

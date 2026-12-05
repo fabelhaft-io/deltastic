@@ -217,6 +217,7 @@ test('any other build has no imprint, privacy policy or support link, and none o
   await expect(footer.getByRole('link', { name: 'Imprint', exact: true })).toHaveCount(0);
   await expect(footer.getByRole('link', { name: 'Privacy', exact: true })).toHaveCount(0);
   await expect(footer.getByRole('link', { name: /coffee/ })).toHaveCount(0);
+  await expect(page.getByRole('banner').getByRole('link', { name: /Support/ })).toHaveCount(0);
   // the routes lead to the comparison
   for (const route of ['imprint', 'privacy']) {
     await page.goto(`./#/${route}`);
@@ -235,13 +236,17 @@ test('any other build has no imprint, privacy policy or support link, and none o
   }
 });
 
-test('the footer links Ko-fi to support the project, in a new tab', async ({ page }) => {
+test('the header and the footer link Ko-fi to support the project, in a new tab', async ({ page }) => {
   test.skip(!OFFICIAL, 'only in the official build');
   await page.goto('./');
-  const link = page.getByRole('contentinfo').getByRole('link', { name: 'Buy me a coffee (opens in a new tab)' });
-  await expect(link).toHaveAttribute('href', 'https://ko-fi.com/lucasbrandenburg');
-  await expect(link).toHaveAttribute('target', '_blank');
-  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  for (const link of [
+    page.getByRole('banner').getByRole('link', { name: 'Support deltastic on Ko-fi (opens in a new tab)' }),
+    page.getByRole('contentinfo').getByRole('link', { name: 'Buy me a coffee (opens in a new tab)' }),
+  ]) {
+    await expect(link).toHaveAttribute('href', 'https://ko-fi.com/lucasbrandenburg');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  }
 });
 
 test('the footer links the imprint, in English and German, with the address and a mail link', async ({ page }) => {

@@ -831,8 +831,9 @@ type WorkerMessage =                                  // worker -> UI; every req
   the constant with a literal, so in every other build - the Docker image, `npm run build`, forks - the routes,
   the footer links and the pages themselves (the operator's address included) are not in the bundle at all, not
   just hidden (e2e: `start.spec.ts` reads the scripts). Whoever runs deltastic publicly adds their own. The
-  **support link** ("Buy me a coffee", Ko-fi, `OPERATOR_SUPPORT` in `Operator.tsx`) goes the same way: footer of the
-  official build only, a plain link (no Ko-fi widget - it would load a third-party script, which the CSP forbids
+  **support link** (Ko-fi, `OPERATOR_SUPPORT` in `Operator.tsx`) goes the same way: a small "☕ Support" pill in
+  the header next to the light / dark switch (on a phone just the cup, round like the switch) and "Buy me a coffee"
+  in the footer, both in the official build only, plain links (no Ko-fi widget - it would load a third-party script, which the CSP forbids
   and principle 3 rules out), named in the privacy policy's "Links" section. Not "Spende" / "donate": in Germany
   that suggests a tax-deductible donation to a charity. `.github/FUNDING.yml` is the "Sponsor" button on the
   repository page (Ko-fi; GitHub Sponsors can be added there).
