@@ -550,7 +550,7 @@ button.chip:not(:disabled):hover .count {
   color: var(--hover-fg);
 }
 
-/* the main action, once it can run: in the accent (Compare; Cancel and Clear stay secondary) */
+/* the main button, once it can act: in the accent (Compare and Clear; Cancel stays secondary) */
 button.primary:not(:disabled) {
   background: var(--accent-fill);
   border-color: var(--accent-fill);

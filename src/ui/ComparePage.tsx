@@ -150,7 +150,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
             Cancel
           </button>
         ) : shownCurrent ? (
-          <button type="button" className="secondary" title="Clear both sides and the result" onClick={clearAll}>
+          <button type="button" className="primary" title="Clear both sides and the result" onClick={clearAll}>
             Clear
           </button>
         ) : (

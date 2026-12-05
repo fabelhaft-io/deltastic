@@ -475,8 +475,8 @@ Rules:
   backgrounds - check that (axe) when touching any of them.
 - **Buttons** are grey (`--button-bg`; `secondary` and chips outlined) and turn red (`--hover` `#c94c4c`, white
   text) only on hover; a pressed toggle is a darker grey, a pressed chip a `--fg` outline - so red on a button
-  means hover, with one exception: the main Compare button (`primary`) is `--accent-fill` as soon as it can run
-  and a darker shade on hover (`--accent-hover` `#a74040`), white text in both modes; disabled it is grey. Charts
+  means hover, with one exception: the main button (`primary`: "Compare" and "Clear"; "Cancel" stays
+  `secondary`) is `--accent-fill` as soon as it can act and a darker shade on hover (`--accent-hover` `#a74040`), white text in both modes; disabled it is grey. Charts
   like the icicle use at most 40 % of `--brand` over the surface, with `--fg`
   text. A plain `<button>` is the primary one; `secondary`, `link`, `chip`, `swap` and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
