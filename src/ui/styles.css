@@ -1,6 +1,7 @@
 /* system fonts only: no external fonts (CLAUDE.md, principle 3) */
+/* light by default; dark when data-theme says so (src/ui/theme.ts: the header toggle, else the system) */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #ffffff;
   --fg: #1b1f24;
   --muted: #57606a;
@@ -72,36 +73,43 @@
   color: var(--fg);
 }
 
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  /* a dark grey, not black: text colours keep 4.5:1 on --bg and --surface */
+  --bg: #242424;
+  --fg: #e6edf3;
+  --muted: #b4bcc4;
+  --border: #474747;
+  --surface: #2e2e2e;
+  --accent: #ff0059;
+  --accent-fg: #000000;
+  --accent-text: #ff85ad;
+  --link: #ff5c92;
+  --button-bg: #3d3d3d;
+  --button-border: #4d4d4d;
+  --button-pressed: #5c5c5c;
+  --same: #8cbcf5;
+  --changed: #ff85ad;
+  --error: #ff85ad;
+  --changed-a: #ff85ad;
+  --changed-b: #8cbcf5;
+  /* #ff0059 at 25 % and 50 % over --bg */
+  --bg-a: #5b1b31;
+  --bg-b: #1d3f64;
+  --word-a: #92123e;
+  --word-b: #2a62a8;
+  --ruler-window: rgba(180, 188, 196, 0.25);
+  --hit: #4f4f4f;
+  --hit-current: #666666;
+  --accent-hover: #ff4d88;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+/* before the script has set data-theme: no white flash for a dark system */
 @media (prefers-color-scheme: dark) {
-  :root {
-    /* a dark grey, not black: text colours keep 4.5:1 on --bg and --surface */
-    --bg: #242424;
-    --fg: #e6edf3;
-    --muted: #b4bcc4;
-    --border: #474747;
-    --surface: #2e2e2e;
-    --accent: #ff0059;
-    --accent-fg: #000000;
-    --accent-text: #ff85ad;
-    --link: #ff5c92;
-    --button-bg: #3d3d3d;
-    --button-border: #4d4d4d;
-    --button-pressed: #5c5c5c;
-    --same: #8cbcf5;
-    --changed: #ff85ad;
-    --error: #ff85ad;
-    --changed-a: #ff85ad;
-    --changed-b: #8cbcf5;
-    /* #ff0059 at 25 % and 50 % over --bg */
-    --bg-a: #5b1b31;
-    --bg-b: #1d3f64;
-    --word-a: #92123e;
-    --word-b: #2a62a8;
-    --ruler-window: rgba(180, 188, 196, 0.25);
-    --hit: #4f4f4f;
-    --hit-current: #666666;
-    --accent-hover: #ff4d88;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    background: #242424;
   }
 }
 
@@ -194,6 +202,23 @@ button.link:not(:disabled):hover {
   box-sizing: border-box;
 }
 
+.app-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-4);
+}
+
+.app-header h1,
+.app-header .tagline {
+  grid-column: 1;
+}
+
+.app-header .theme-toggle {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+
 .app-header h1 {
   margin: 0;
   font-size: 1.75rem;
@@ -249,7 +274,8 @@ main {
   align-self: stretch;
 }
 
-button.swap {
+button.swap,
+button.theme-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -263,7 +289,8 @@ button.swap {
   box-shadow: var(--shadow);
 }
 
-button.swap svg {
+button.swap svg,
+button.theme-toggle svg {
   width: 1.1rem;
   height: 1.1rem;
 }
@@ -412,6 +439,7 @@ button {
 button:not([class]):not([role='tab']):not([aria-pressed]):not(:disabled):hover,
 button.secondary:not(:disabled):hover,
 button.swap:not(:disabled):hover,
+button.theme-toggle:hover,
 button.chip:not(:disabled):hover,
 .segmented button[aria-pressed='false']:hover {
   background: var(--hover);

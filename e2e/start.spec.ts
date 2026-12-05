@@ -83,3 +83,31 @@ test('the main button compares, and clears once the result shows the current inp
   await expect(main).toHaveText('Compare');
   await expect(page.locator('.app-header')).not.toHaveClass(/compact/);
 });
+
+test.describe('light / dark toggle', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('follows the system until chosen, switches at once and keeps the choice', async ({ page }) => {
+    await page.goto('./');
+    const html = page.locator('html');
+    const background = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+    const dark = await background();
+
+    await page.getByRole('button', { name: 'Switch to light mode' }).click();
+    await expect(html).toHaveAttribute('data-theme', 'light');
+    expect(await background()).not.toBe(dark);
+
+    // kept across visits, even against the system
+    await page.reload();
+    await expect(html).toHaveAttribute('data-theme', 'light');
+    await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+    await expect(html).toHaveAttribute('data-theme', 'dark');
+  });
+
+  test('a system change is followed while nothing is chosen', async ({ page }) => {
+    await page.goto('./');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  });
+});

@@ -153,7 +153,8 @@ src/
     handlers.ts         # request type -> core function
     main.ts             # worker entry (started inline, see principle 1)
   ui/                   # React: file input (drag & drop, paste), options, comparison state, pages (#/licenses),
-                        #   styles.css (design tokens, see "Design"), examples.ts (the "Try an example" pairs)
+                        #   styles.css (design tokens, see "Design"), examples.ts (the "Try an example" pairs),
+                        #   theme.ts (light / dark: the header toggle, else the system)
     brand/              # Wordmark, icons (inline SVG)
     text/               # text result: summary, TextDiffView (windowed rows), DiffRow, Ruler, LineDetail,
                         #   SearchBar, ChangesList; useWindowedList / usePages (windowing + page cache, shared)
@@ -430,8 +431,12 @@ Rules:
 - **Roles**: the table grid is a `role="table"` (not `grid`: it has no cell-by-cell keyboard model) with
   `aria-rowcount` / `aria-rowindex` / `aria-colindex`, since only a window of rows and columns is in the DOM;
   clickable cells hold a button inside the `cell`.
-- **Dark mode** follows `prefers-color-scheme` (CSS variables); canvases read their colours when they draw and
-  redraw when the scheme changes (`useColorScheme`).
+- **Light / dark**: the system's `prefers-color-scheme` until the header toggle sets one, which `theme.ts` keeps in
+  `localStorage` (the word "light" or "dark" only). The mode in effect is `data-theme` on `<html>`, set before
+  the first render; the dark colours are `:root[data-theme='dark']`, and a media-query fallback paints the dark
+  background before the script runs (no white flash). Canvases read their colours when they draw and redraw when
+  the mode changes (`useColorScheme`, which follows the toggle and the system). e2e tests pick a mode with
+  Playwright's `colorScheme` (no choice stored, so the system's applies).
 - Not planned: force-directed graphs, Venn diagrams, sunbursts, 3D.
 
 ### Design

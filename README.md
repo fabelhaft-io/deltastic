@@ -95,7 +95,8 @@ in all).
 - `n` / `p` jump to the next / previous change in every view; in the text view the arrow keys, Page Up / Down,
   Home / End move a cursor, Enter opens a folded block or the full line, `/` or Ctrl+F searches.
 - Changes are never shown by colour alone: every kind has a symbol (`+ − ~ ↕`), and the colours (blue / red)
-  are safe for colour-blind people. Light and dark mode follow your system.
+  are safe for colour-blind people. Light and dark mode follow your system, or the
+  switch in the header.
 - The pages are checked against WCAG 2.1 AA with axe in the browser tests.
 
 ## Getting started
