@@ -1,8 +1,13 @@
 import { useSyncExternalStore } from 'react';
+import { OFFICIAL } from './official.ts';
 
 export type Route = 'compare' | 'licenses' | 'imprint' | 'privacy';
 
-const ROUTES: Record<string, Route> = { '#/licenses': 'licenses', '#/imprint': 'imprint', '#/privacy': 'privacy' };
+// the imprint and privacy policy only exist in the official build (`official.ts`)
+const ROUTES: Record<string, Route> = {
+  '#/licenses': 'licenses',
+  ...(OFFICIAL ? { '#/imprint': 'imprint', '#/privacy': 'privacy' } : {}),
+};
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener('hashchange', onChange);

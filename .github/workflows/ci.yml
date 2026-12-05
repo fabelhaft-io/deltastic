@@ -20,6 +20,9 @@ jobs:
     env:
       # build and test exactly what GitHub Pages serves (hosted = local: same build, only the base path differs)
       DELTASTIC_BASE: /deltastic/
+      # the official instance: with the operator's imprint and privacy policy (src/ui/official.ts); the Docker image
+      # and every other build leave them out
+      DELTASTIC_OFFICIAL: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

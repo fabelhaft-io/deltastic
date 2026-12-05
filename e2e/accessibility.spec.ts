@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { writeWorkbook } from '../src/core/formats/xlsx/write.ts';
-import { chooseFile } from './helpers.ts';
+import { chooseFile, OFFICIAL } from './helpers.ts';
 
 /**
  * Accessibility: axe (WCAG 2.1 A / AA) on every kind of result, in light and dark mode - contrast, names of
@@ -160,7 +160,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoViolations(page);
     });
 
-    for (const route of ['licenses', 'imprint', 'privacy']) {
+    for (const route of ['licenses', ...(OFFICIAL ? ['imprint', 'privacy'] : [])]) {
       test(`the ${route} page`, async ({ page }) => {
         await page.goto(`./#/${route}`);
         await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();

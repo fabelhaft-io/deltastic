@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { OFFICIAL } from './helpers.ts';
 
 /** The empty page: what the tool does, examples to try, and a layout that fits a phone. */
 
@@ -205,7 +206,32 @@ test('the GitHub link opens in a new tab, without access to this page', async ({
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
+test('any other build has no imprint or privacy policy, and none of the operator data', async ({ page, request }) => {
+  test.skip(OFFICIAL, 'only for builds other than the official one');
+  await page.goto('./');
+  const footer = page.getByRole('contentinfo');
+  await expect(footer.getByRole('link', { name: 'Licenses', exact: true })).toBeVisible();
+  await expect(footer.getByRole('link', { name: 'Imprint', exact: true })).toHaveCount(0);
+  await expect(footer.getByRole('link', { name: 'Privacy', exact: true })).toHaveCount(0);
+  // the routes lead to the comparison
+  for (const route of ['imprint', 'privacy']) {
+    await page.goto(`./#/${route}`);
+    await expect(page.getByTestId('welcome')).toBeVisible();
+  }
+  // not hidden, but not in the build at all
+  const scripts = await page
+    .locator('script[src]')
+    .evaluateAll((elements) => elements.map((element) => (element as HTMLScriptElement).src));
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const src of scripts) {
+    const code = await (await request.get(src)).text();
+    expect(code).not.toContain('Hoyerswerda');
+    expect(code).not.toContain('deltastic@fabelhaft.io');
+  }
+});
+
 test('the footer links the imprint, in English and German, with the address and a mail link', async ({ page }) => {
+  test.skip(!OFFICIAL, 'only in the official build');
   await page.goto('./');
   await page.getByRole('contentinfo').getByRole('link', { name: 'Imprint', exact: true }).click();
   await expect(page).toHaveURL(/#\/imprint$/);
@@ -230,6 +256,7 @@ test('the footer links the imprint, in English and German, with the address and 
 test('the footer links the privacy policy, in English and German: the controller, and what stays in the browser', async ({
   page,
 }) => {
+  test.skip(!OFFICIAL, 'only in the official build');
   await page.goto('./');
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy', exact: true }).click();
   await expect(page).toHaveURL(/#\/privacy$/);

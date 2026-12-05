@@ -80,8 +80,21 @@ function basePath(): string {
   return base;
 }
 
+/**
+ * Whether this is the operator's own hosted instance (`DELTASTIC_OFFICIAL=true`, set by the CI workflow for GitHub
+ * Pages): only then the build has the imprint and privacy policy (`src/ui/official.ts`). Unset: any other build.
+ */
+function official(): boolean {
+  const value = process.env.DELTASTIC_OFFICIAL ?? 'false';
+  if (value !== 'true' && value !== 'false') {
+    throw new Error(`DELTASTIC_OFFICIAL must be "true" or "false", got "${value}"`);
+  }
+  return value === 'true';
+}
+
 export default defineConfig({
   base: basePath(),
+  define: { __DELTASTIC_OFFICIAL__: JSON.stringify(official()) },
   plugins: [react(), contentSecurityPolicy(), devLicenseFiles()],
   build: {
     target: 'es2022',

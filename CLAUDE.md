@@ -36,8 +36,9 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
    - ESLint forbids `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport` and `sendBeacon` in
      `src/`, and `e2e/privacy.spec.ts` proves in a real browser that requests are blocked on the page and in a
      blob worker (with a control run that bypasses the CSP and expects them to go through).
-2. **Hosted = local.** One static build, no host-specific code paths. The base path is configurable at build time
-   (GitHub Pages serves under `/deltastic/`).
+2. **Hosted = local.** One static build, no host-specific code paths. Only two things are set at build time: the
+   base path (GitHub Pages serves under `/deltastic/`) and `DELTASTIC_OFFICIAL`, which adds the operator's own
+   pages (imprint, privacy policy) to the official instance - the app itself is the same.
 3. **No third parties at runtime.** No CDNs, external fonts, analytics, error-reporting services or telemetry.
    Everything is bundled, so the app also works offline.
 4. **Structure over lines.** Parse -> normalize -> diff the structure. Text diff is one format among others and the
@@ -113,7 +114,8 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 ```bash
 npm install
 npm run dev            # dev server (no CSP - it only exists in the build)
-npm run build          # static build into dist/ + license files; DELTASTIC_BASE=/deltastic/ for GitHub Pages
+npm run build          # static build into dist/ + license files; DELTASTIC_BASE=/deltastic/ for GitHub Pages,
+                       #   DELTASTIC_OFFICIAL=true for the official instance (imprint, privacy policy)
 npm run preview        # serve dist/ on http://localhost:4173
 npm test               # vitest (unit tests)
 npm run test:e2e       # playwright against the build - run `npm run build` first,
@@ -133,7 +135,9 @@ docker build -t deltastic . && docker run --rm -p 8080:8080 deltastic   # the se
 ```
 
 In Git Bash on Windows, `DELTASTIC_BASE=/deltastic/ npm run build` gets the path rewritten to a Windows path: prefix
-it with `MSYS_NO_PATHCONV=1`. `npm run test:e2e` needs the same `DELTASTIC_BASE` as the build it tests.
+it with `MSYS_NO_PATHCONV=1`. `npm run test:e2e` needs the same `DELTASTIC_BASE` and `DELTASTIC_OFFICIAL` as the
+build it tests (the legal-page tests run only with `DELTASTIC_OFFICIAL=true`, the check that other builds leave them
+out only without).
 
 Before pushing: `npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` - the same
 steps CI runs.
@@ -799,8 +803,8 @@ type WorkerMessage =                                  // worker -> UI; every req
 ## Hosting & release
 
 - GitHub Actions (`.github/workflows/ci.yml`) on pushes to `main`, `v*` tags and pull requests: lint, typecheck,
-  unit tests, build (with the license check) and the Playwright tests - all with `DELTASTIC_BASE=/deltastic/`, so
-  the tested build is the deployed one. For a `v*` tag the same `dist/` is deployed to GitHub Pages - like the
+  unit tests, build (with the license check) and the Playwright tests - all with `DELTASTIC_BASE=/deltastic/` and
+  `DELTASTIC_OFFICIAL=true`, so the tested build is the deployed one. For a `v*` tag the same `dist/` is deployed to GitHub Pages - like the
   Docker image, so the hosted app is always a release - and only **opt-in**: when the repository variable
   `DEPLOY_PAGES` is `true`, Pages source is "GitHub Actions" and the `github-pages` environment allows `v*` tags
   (by default it allows only the default branch). Nothing is published before the app is finished and reviewed.
@@ -815,14 +819,18 @@ type WorkerMessage =                                  // worker -> UI; every req
   e2e suite against the container** (`DELTASTIC_E2E_SERVER=external` makes Playwright use what already serves port
   4173). It **publishes** to `ghcr.io/fabelhaft-io/deltastic` (amd64 + arm64; tags `X.Y.Z`, `X.Y`, `latest` for
   non-pre-releases) **only for a `v*` tag** - nothing is published before a release is tagged.
-- Both serve the identical build - see principle 2.
+- Both serve the same app - see principle 2; only the official instance has the operator's pages (below).
 - The **imprint** (`#/imprint`, `ImprintPage.tsx`) and the **privacy policy** (`#/privacy`, `PrivacyPage.tsx`),
   both linked in the footer, in English and German (the German version applies, and both versions must say the
   same), are what German law requires (§ 5 DDG, GDPR Art. 13); both take the operator from `Operator.tsx`. The
   privacy policy states what the code does - files only in the browser, the colour scheme and
   the compare mode in `localStorage`, server logs only at the host (GitHub Pages): a new kind of storage, request or
-  third-party content, or another host, needs it updated. Both are part of the build, so a self-hosted image
-  shows them too - whoever hosts a fork publicly replaces them with their own.
+  third-party content, or another host, needs it updated. Both name the operator and the host, so they are only
+  in the **official build** (`DELTASTIC_OFFICIAL=true`, set in `ci.yml`; `src/ui/official.ts`): the build replaces
+  the constant with a literal, so in every other build - the Docker image, `npm run build`, forks - the routes,
+  the footer links and the pages themselves (the operator's address included) are not in the bundle at all, not
+  just hidden (e2e: `start.spec.ts` reads the scripts). Whoever runs deltastic publicly adds their own. A support /
+  donation link would go the same way.
 - Before the first release: a new ghcr.io package is **private** - make it public in the package settings after
   the first publish, or `docker run ghcr.io/fabelhaft-io/deltastic` fails for everyone else. On Pages, all project
   sites of `fabelhaft-io` share the origin `fabelhaft-io.github.io` (storage, permissions) and Pages can't send

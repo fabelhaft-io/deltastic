@@ -4,6 +4,7 @@ import { Wordmark } from './brand/Wordmark.tsx';
 import { ComparePage } from './ComparePage.tsx';
 import { ImprintPage } from './ImprintPage.tsx';
 import { LicensesPage } from './LicensesPage.tsx';
+import { OFFICIAL } from './official.ts';
 import { PrivacyPage } from './PrivacyPage.tsx';
 import { setTheme } from './theme.ts';
 import { useColorScheme } from './useColorScheme.ts';
@@ -52,9 +53,9 @@ export function App() {
       <main>
         {route === 'licenses' ? (
           <LicensesPage />
-        ) : route === 'imprint' ? (
+        ) : OFFICIAL && route === 'imprint' ? (
           <ImprintPage />
-        ) : route === 'privacy' ? (
+        ) : OFFICIAL && route === 'privacy' ? (
           <PrivacyPage />
         ) : (
           <ComparePage key={session} onResultShown={setCompact} />
@@ -70,12 +71,17 @@ export function App() {
         <a className="quiet" href="#/licenses">
           Licenses
         </a>
-        <a className="quiet" href="#/imprint">
-          Imprint
-        </a>
-        <a className="quiet" href="#/privacy">
-          Privacy
-        </a>
+        {/* the operator's own pages: only in the official build (`official.ts`) */}
+        {OFFICIAL && (
+          <>
+            <a className="quiet" href="#/imprint">
+              Imprint
+            </a>
+            <a className="quiet" href="#/privacy">
+              Privacy
+            </a>
+          </>
+        )}
       </footer>
     </div>
   );

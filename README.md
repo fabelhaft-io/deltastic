@@ -3,9 +3,6 @@
 Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - and see what actually changed:
 not just which lines differ, but which keys, elements and cells.
 
-> **Status: before the first release (0.1.0).** Everything below works; the hosted version and the Docker image
-> come with the release.
-
 ## Why
 
 Line-based diff tools are great for code, but on structured data they produce noise: a JSON object with its keys
@@ -22,7 +19,7 @@ Sheet1 / row "4711" / Stock   12  ->  0
 ## Your files never leave your machine
 
 Everything - reading, parsing, comparing, rendering - happens in your browser. There is no server that receives
-your files, not even on the hosted version: it is the same static build you can run locally. The page ships a
+your files, not even on the hosted version: it is the same app you can run locally. The page ships a
 Content Security Policy that forbids sending data anywhere (fetch, XHR, WebSocket, beacons: `connect-src 'none'`)
 and loads nothing but the app's own files, so this can be verified in the browser's developer tools instead of
 taken on trust. There is no tracking and no analytics.
@@ -110,7 +107,7 @@ in all).
 
 ### Hosted
 
-With the first release at <https://fabelhaft-io.github.io/deltastic/> - the same static build as below.
+At <https://fabelhaft-io.github.io/deltastic/> - the same app as below, plus its imprint and privacy policy.
 
 ### Locally
 
@@ -127,13 +124,13 @@ Then open the URL printed in the terminal.
 
 ### Docker
 
-An unprivileged nginx serving the build on port 8080. From the first release on:
+An unprivileged nginx serving the build on port 8080:
 
 ```bash
 docker run --rm -p 8080:8080 ghcr.io/fabelhaft-io/deltastic
 ```
 
-Until then, or for your own changes, build the image yourself:
+For your own changes, build the image yourself:
 
 ```bash
 docker build -t deltastic .
@@ -141,6 +138,12 @@ docker run --rm -p 8080:8080 deltastic
 ```
 
 Then open <http://localhost:8080/>.
+
+### Running it publicly
+
+The Docker image and your own builds have no imprint and no privacy policy: those of the hosted version name its
+operator, so they are only in that build. If you make deltastic available to others, you are its operator - add
+your own where the law requires them (in Germany: § 5 DDG, GDPR Art. 13).
 
 ## Contributing
 
