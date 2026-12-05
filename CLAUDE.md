@@ -441,23 +441,26 @@ Rules:
   colours, and even the browser's blue clear button in search fields is replaced by a grey one. A new element
   picks from these tokens.
 - **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`
-  for fills, outlines, focus and charts with `--accent-fg` on it, `--accent-text` for links and secondary
-  buttons, `--accent-hover`, `--brand`, the change colours, `--hit` / `--hit-current`), spacing `--space-1..6`,
+  for outlines, focus and charts with `--accent-fg` on it, `--accent-text` for other text in the accent hue,
+  `--link`, `--button-bg` / `--button-border` / `--button-pressed`, `--hover` / `--hover-fg`, `--accent-hover`, `--brand`, the change colours, `--hit` / `--hit-current`), spacing `--space-1..6`,
   type `--text-xs/s/m/base/l`, radii `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses
   them instead of literal values; dark mode only overrides colours. Dark mode is a dark grey (`--bg` `#242424`,
   `--surface` `#2e2e2e`), not black.
 - **Brand / accent**: the wordmark is "deltastic" with "delta" in `#ff0059` (`--brand`, both modes; large bold
   text, so 3:1 suffices - it has 3.9:1 on white, 4.0:1 on `#242424`), no icon in the header. `#ff0059` is too
-  light for small text, so the same hue comes in steps: `--accent` `#d6004a` (light; white on it) / `#ff0059`
-  (dark; black on it), `--accent-text` and `--changed-a` `#c00043` / `#ff85ad`. System fonts only.
+  light for small text, so the same hue comes in steps: links (`--link`) `#d6004a` / `#ff5c92` - as close to
+  `#ff0059` as 4.5:1 on `--bg` and `--surface` allows; `--accent` `#d6004a` / `#ff0059`; `--accent-text` and
+  `--changed-a` `#c00043` / `#ff85ad`. System fonts only.
   `docs/logo.svg` is the same wordmark with fixed colours; the favicon a delta outline in `#ff0059`.
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
   `--word-b` for changed words and the values in the change tree. The A shades are `#ff0059` mixed into the page
   background (light: 12 % / 30 %, dark: 25 % / 50 %), so they all share one hue - shades picked by eye drifted
   towards purple. `--changed-a` / `--changed-b` / `--accent-text` as text keep 4.5:1 on `--bg`, `--surface` and
   both change backgrounds - check that (axe) when touching any of them.
-- **Buttons**: a plain `<button>` is the primary one (accent background); `secondary`, `link`, `chip`, `swap`
-  and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
+- **Buttons** are grey (`--button-bg`; `secondary` and chips outlined) and turn `#ff0059` with black text only on
+  hover (`--hover`, 5.4:1); a pressed toggle is a darker grey, a pressed chip a `--fg` outline - so pink on a
+  button always means hover. Charts like the icicle use at most 40 % of `#ff0059` over the surface, with `--fg`
+  text. A plain `<button>` is the primary one; `secondary`, `link`, `chip`, `swap` and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
   needs the same.
 - **Layout**: a top-to-bottom flow (header, slots, one full-width main button, empty page or options, result); the

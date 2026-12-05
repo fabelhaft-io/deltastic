@@ -90,17 +90,18 @@ export function Icicle({ nodes, selected, onSelect }: IcicleProps) {
     (context, width, color, font) => {
       context.font = `12px ${font}`;
       context.textBaseline = 'middle';
-      const accent = color('--accent');
+      // at most 40 % of the brand colour over the surface: a shade, not a solid block; text stays --fg
+      const fill = color('--brand');
       for (const rect of layout(width)) {
         const node = nodes[rect.node] as SchemaNode;
         const y = rect.level * ROW;
         const density = node.changes / Math.max(1, node.size);
-        const strength = node.changes === 0 ? 0 : 0.2 + 0.8 * Math.sqrt(Math.min(1, density));
+        const strength = node.changes === 0 ? 0 : 0.08 + 0.32 * Math.sqrt(Math.min(1, density));
         context.fillStyle = color('--surface');
         context.fillRect(rect.x, y, rect.width - 1, ROW - 1);
         if (strength > 0) {
           context.globalAlpha = strength;
-          context.fillStyle = accent;
+          context.fillStyle = fill;
           context.fillRect(rect.x, y, rect.width - 1, ROW - 1);
           context.globalAlpha = 1;
         }
@@ -111,7 +112,7 @@ export function Icicle({ nodes, selected, onSelect }: IcicleProps) {
           context.lineWidth = 1;
         }
         if (rect.width > 24) {
-          context.fillStyle = strength > 0.55 ? color('--accent-fg') : color('--fg');
+          context.fillStyle = color('--fg');
           context.fillText(fitText(context, node.label, rect.width - 8), rect.x + 4, y + ROW / 2);
         }
       }
@@ -205,7 +206,7 @@ export function Icicle({ nodes, selected, onSelect }: IcicleProps) {
           aria-label="The structure of both files as an icicle chart; the Schema tab lists the same paths"
         />
         <figcaption className="hint chart-hover">
-          {hover ?? 'Darker: more of the values changed. Click a path to zoom in and list its changes.'}
+          {hover ?? 'Stronger colour: more of the values changed. Click a path to zoom in and list its changes.'}
         </figcaption>
       </figure>
     </div>

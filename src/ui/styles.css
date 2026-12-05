@@ -6,11 +6,19 @@
   --muted: #57606a;
   --border: #d0d7de;
   --surface: #f6f8fa;
-  /* two colours only (besides greys): #ff0059 (brand, accent, side A) and blue (side B). --accent fills
-     (buttons, outlines, focus, charts; --accent-fg on it), --accent-text is the same hue dark enough for text */
+  /* two colours only (besides greys): #ff0059 (brand, accent, side A) and blue (side B). --accent for outlines,
+     focus and charts (--accent-fg on it), --accent-text is the same hue dark enough for text */
   --accent: #d6004a;
   --accent-fg: #ffffff;
   --accent-text: #c00043;
+  /* links: #ff0059's hue, as light as 4.5:1 allows on --bg and --surface */
+  --link: #d6004a;
+  /* buttons are grey; #ff0059 (with black text, 5.4:1) only on hover */
+  --button-bg: #e6e6e6;
+  --button-border: #cfcfcf;
+  --button-pressed: #c4c4c4;
+  --hover: #ff0059;
+  --hover-fg: #000000;
   /* colour-blind safe change colours: blue / red-pink (they differ for every common colour blindness), never
      green / red, and never by colour alone */
   --same: #1f5fa8;
@@ -75,6 +83,10 @@
     --accent: #ff0059;
     --accent-fg: #000000;
     --accent-text: #ff85ad;
+    --link: #ff5c92;
+    --button-bg: #3d3d3d;
+    --button-border: #4d4d4d;
+    --button-pressed: #5c5c5c;
     --same: #8cbcf5;
     --changed: #ff85ad;
     --error: #ff85ad;
@@ -163,7 +175,12 @@ body {
 }
 
 a {
-  color: var(--accent-text);
+  color: var(--link);
+}
+
+a:hover,
+button.link:not(:disabled):hover {
+  text-decoration-thickness: 2px;
 }
 
 .app {
@@ -240,14 +257,10 @@ button.swap {
   height: 2.25rem;
   padding: 0;
   border-radius: 50%;
-  background: var(--bg);
-  color: var(--accent-text);
-  border-color: var(--border);
+  background: var(--button-bg);
+  color: var(--fg);
+  border-color: var(--button-border);
   box-shadow: var(--shadow);
-}
-
-button.swap:not(:disabled):hover {
-  border-color: var(--accent);
 }
 
 button.swap svg {
@@ -278,7 +291,7 @@ button.link {
   padding: 0;
   border: none;
   background: none;
-  color: var(--accent-text);
+  color: var(--link);
   text-decoration: underline;
   font-size: 0.875rem;
 }
@@ -351,7 +364,7 @@ button.link {
 }
 
 .slot-footer .choose {
-  color: var(--accent-text);
+  color: var(--link);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -383,9 +396,9 @@ button {
   font: inherit;
   padding: 0.4rem 1.2rem;
   border-radius: var(--radius-m);
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
+  border: 1px solid var(--button-border);
+  background: var(--button-bg);
+  color: var(--fg);
   cursor: pointer;
 }
 
@@ -396,18 +409,23 @@ button {
 }
 
 /* plain buttons are the primary ones; tabs and toggles are styled where they are used */
-button:not([class]):not([role='tab']):not([aria-pressed]):not(:disabled):hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+button:not([class]):not([role='tab']):not([aria-pressed]):not(:disabled):hover,
+button.secondary:not(:disabled):hover,
+button.swap:not(:disabled):hover,
+button.chip:not(:disabled):hover,
+.segmented button[aria-pressed='false']:hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  color: var(--hover-fg);
+}
+
+button.chip:not(:disabled):hover .count {
+  color: var(--hover-fg);
 }
 
 button.secondary {
   background: transparent;
-  color: var(--accent-text);
-}
-
-button.secondary:not(:disabled):hover {
-  background: var(--surface);
+  color: var(--fg);
 }
 
 button:disabled {
@@ -420,10 +438,6 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   background: var(--surface);
   border-color: var(--border);
   color: var(--muted);
-}
-
-button.link:not(:disabled):hover {
-  color: var(--accent-hover);
 }
 
 .result.identical {
@@ -615,7 +629,7 @@ button.link:not(:disabled):hover {
 
 .segmented button {
   background: transparent;
-  color: var(--accent-text);
+  color: var(--fg);
   border-radius: 0;
 }
 
@@ -628,13 +642,9 @@ button.link:not(:disabled):hover {
   border-left: none;
 }
 
-.segmented button[aria-pressed='false']:hover {
-  background: var(--surface);
-}
-
 .segmented button[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--accent-fg);
+  background: var(--button-pressed);
+  font-weight: 600;
 }
 
 .search {
@@ -916,7 +926,7 @@ mark.word.hit {
 }
 
 .row.fold:hover {
-  color: var(--accent-text);
+  color: var(--link);
 }
 
 .ruler {
@@ -1010,8 +1020,8 @@ button.chip.insert {
 }
 
 button.chip[aria-pressed='true'] {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--fg);
+  box-shadow: inset 0 0 0 1px var(--fg);
 }
 
 .change-row .kind {
@@ -1186,7 +1196,7 @@ button.change-row:hover {
 }
 
 .tree-row button.expander:hover {
-  color: var(--accent-text);
+  color: var(--link);
 }
 
 .tree-row .label {
