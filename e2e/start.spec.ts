@@ -180,3 +180,10 @@ test('the headline starts over: empty sides, no result, default options', async 
   await expect(page.getByLabel('Ignore case').first()).not.toBeChecked();
   await expect(page.locator('.app-header')).not.toHaveClass(/compact/);
 });
+
+test('the GitHub link opens in a new tab, without access to this page', async ({ page }) => {
+  await page.goto('./');
+  const link = page.getByRole('link', { name: 'github.com/fabelhaft-io/deltastic (opens in a new tab)' });
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+});

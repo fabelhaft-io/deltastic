@@ -49,8 +49,10 @@ export function App() {
       <main>{route === 'licenses' ? <LicensesPage /> : <ComparePage key={session} onResultShown={setCompact} />}</main>
 
       <footer className="app-footer">
-        <a className="quiet" href="https://github.com/fabelhaft-io/deltastic">
+        {/* a new tab: a comparison on this page stays where it is */}
+        <a className="quiet" href="https://github.com/fabelhaft-io/deltastic" target="_blank" rel="noopener noreferrer">
           github.com/fabelhaft-io/deltastic
+          <span className="visually-hidden"> (opens in a new tab)</span>
         </a>
         <a className="quiet" href="#/licenses">
           Licenses
