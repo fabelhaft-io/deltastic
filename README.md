@@ -3,6 +3,8 @@
 Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - and see what actually changed:
 not just which lines differ, but which keys, elements and cells.
 
+deltastic is free and open source. If it saves you time, you can [buy me a coffee on Ko-fi](https://ko-fi.com/lucasbrandenburg) ☕
+
 ## Why
 
 Line-based diff tools are great for code, but on structured data they produce noise: a JSON object with its keys
