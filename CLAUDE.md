@@ -439,10 +439,10 @@ Rules:
 - **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`,
   `--accent-hover`, `--brand`, the change colours), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii
   `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark
-  mode only overrides colours. Dark mode is a mid grey (`--bg` `#333333`, `--surface` `#3d3d3d`), not black, so
+  mode only overrides colours. Dark mode is a mid grey (`--bg` `#2f2f2f`, `--surface` `#393939`), not black, so
   its text colours are lighter than usual to keep 4.5:1 on both.
 - **Brand**: the wordmark is "deltastic" with "delta" in `#ff0059` (`--brand`, both modes; large bold text, so
-  3:1 suffices - it has 3.9:1 on white, 3.2:1 on the dark grey), no icon in the header. Side A uses the same hue (`--changed-a` and its
+  3:1 suffices - it has 3.9:1 on white, 3.4:1 on the dark grey), no icon in the header. Side A uses the same hue (`--changed-a` and its
   backgrounds are darker / lighter shades of it). System fonts only. `docs/logo.svg` is the same wordmark with
   fixed colours; the favicon a delta outline in `#ff0059`.
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
