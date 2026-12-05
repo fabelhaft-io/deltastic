@@ -137,3 +137,18 @@ test('emptying one side drops the result; the other side stays and Compare works
   await page.getByRole('button', { name: 'Clear text' }).first().click();
   await expect(page.getByTestId('welcome')).toBeVisible();
 });
+
+test('the headline starts over: empty sides, no result, default options', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('welcome').getByRole('button', { name: 'Text', exact: true }).click();
+  await expect(page.getByTestId('summary')).toBeVisible();
+  await page.getByLabel('Ignore case').first().check();
+
+  await page.getByRole('link', { name: 'deltastic' }).click();
+  await expect(page.getByTestId('welcome')).toBeVisible();
+  await expect(page.getByLabel('Original (A)')).toHaveValue('');
+  await expect(page.getByLabel('Changed (B)')).toHaveValue('');
+  await expect(page.getByTestId('summary')).toHaveCount(0);
+  await expect(page.getByLabel('Ignore case').first()).not.toBeChecked();
+  await expect(page.locator('.app-header')).not.toHaveClass(/compact/);
+});

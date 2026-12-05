@@ -88,7 +88,7 @@ export function FileSlot({ label, side, slot, onChange }: FileSlotProps) {
           {showFile ? 'Choose another file…' : 'Choose a file…'}
         </label>
         {!showFile && text !== '' && (
-          <button type="button" className="link" onClick={() => onChange({ ...slot, text: '' })}>
+          <button type="button" onClick={() => onChange({ ...slot, text: '' })}>
             Clear text
           </button>
         )}

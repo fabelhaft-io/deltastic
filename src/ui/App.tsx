@@ -11,6 +11,8 @@ export function App() {
   const route = useRoute();
   // a result is shown: the header gets compact, the result gets the room
   const [compact, setCompact] = useState(false);
+  // the headline starts over: a new compare page (empty sides, no result, default options, worker stopped)
+  const [session, setSession] = useState(0);
   const theme = useColorScheme();
   const other = theme === 'dark' ? 'light' : 'dark';
 
@@ -18,7 +20,16 @@ export function App() {
     <div className="app">
       <header className={`app-header${compact && route !== 'licenses' ? ' compact' : ''}`}>
         <h1>
-          <a href="#/">
+          <a
+            href="#/"
+            title="Start over"
+            onClick={(event) => {
+              // a new tab (Ctrl / Cmd / Shift + click) leaves this page as it is
+              if (!event.ctrlKey && !event.metaKey && !event.shiftKey) {
+                setSession((current) => current + 1);
+              }
+            }}
+          >
             <Wordmark />
           </a>
         </h1>
@@ -34,7 +45,7 @@ export function App() {
         </button>
       </header>
 
-      <main>{route === 'licenses' ? <LicensesPage /> : <ComparePage onResultShown={setCompact} />}</main>
+      <main>{route === 'licenses' ? <LicensesPage /> : <ComparePage key={session} onResultShown={setCompact} />}</main>
 
       <footer className="app-footer">
         <span>Your files never leave this browser.</span>

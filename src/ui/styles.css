@@ -376,11 +376,11 @@ button.link {
 .slot-footer {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  font-size: 0.875rem;
+  gap: var(--space-2);
+  font-size: var(--text-m);
 }
 
-/* the file input stays focusable and reachable for tests, its label is the visible link */
+/* the file input stays focusable and reachable for tests, its label is the visible button */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -390,10 +390,23 @@ button.link {
   white-space: nowrap;
 }
 
-.slot-footer .choose {
-  color: var(--link);
-  text-decoration: underline;
+/* small buttons below the box: "Choose a file…" (the file input's label) and "Clear text" */
+.slot-footer .choose,
+.slot-footer button {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--button-border);
+  border-radius: var(--radius-m);
+  background: var(--button-bg);
+  color: var(--fg);
+  font-size: var(--text-m);
+  line-height: 1.4;
   cursor: pointer;
+}
+
+.slot-footer .choose:hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  color: var(--hover-fg);
 }
 
 .visually-hidden:focus-visible + .choose {
