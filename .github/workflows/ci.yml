@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -20,9 +21,9 @@ jobs:
       # build and test exactly what GitHub Pages serves (hosted = local: same build, only the base path differs)
       DELTASTIC_BASE: /deltastic/
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -37,22 +38,23 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
 
-      # deploying is opt-in: set the repository variable DEPLOY_PAGES=true once the app is ready to be public
-      - uses: actions/upload-pages-artifact@v5
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_PAGES == 'true'
+      # deploying is opt-in and only for a version tag (v1.2.3), like the Docker image: set the repository variable
+      # DEPLOY_PAGES=true once the app is ready to be public, and allow tags v* in the github-pages environment
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PAGES == 'true'
         with:
           path: dist
 
   deploy:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_PAGES == 'true'
+    if: startsWith(github.ref, 'refs/tags/v') && vars.DEPLOY_PAGES == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -65,4 +67,4 @@ jobs:
       cancel-in-progress: false
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

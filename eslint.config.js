@@ -6,7 +6,8 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 // principle 1 in CLAUDE.md: the app makes no network requests (the production CSP enforces it as well)
-const NETWORK_GLOBALS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport'].map((name) => ({
+const NETWORK_NAMES = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'WebTransport'];
+const NETWORK_GLOBALS = [...NETWORK_NAMES, 'importScripts'].map((name) => ({
   name,
   message: 'deltastic makes no network requests (CLAUDE.md, principle 1).',
 }));
@@ -33,6 +34,14 @@ export default defineConfig(
       'no-restricted-properties': [
         'error',
         { object: 'navigator', property: 'sendBeacon', message: 'deltastic makes no network requests.' },
+        // the same through the global object: window.fetch, self.fetch (in the worker), globalThis.fetch
+        ...['window', 'self', 'globalThis'].flatMap((object) =>
+          [...NETWORK_NAMES, 'importScripts'].map((property) => ({
+            object,
+            property,
+            message: 'deltastic makes no network requests (CLAUDE.md, principle 1).',
+          })),
+        ),
       ],
     },
   },

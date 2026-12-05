@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { writeWorkbook } from '../src/core/formats/xlsx/write.ts';
 import { chooseFile } from './helpers.ts';
 
 /**
@@ -28,8 +29,19 @@ async function violations(page: Page): Promise<string[]> {
 test('the build ships a CSP that forbids all network requests', async ({ page }) => {
   await page.goto('./');
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
-  expect(csp).toContain("connect-src 'none'");
-  expect(csp).toContain("default-src 'none'");
+  // the whole policy, directive by directive: a widened directive (unsafe-inline, a host) fails here
+  expect(csp?.split('; ')).toEqual([
+    "default-src 'none'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    'worker-src blob:',
+    "connect-src 'none'",
+    "manifest-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ]);
 });
 
 // Same-origin requests: they would succeed without a CSP (no CORS involved), so "blocked" proves the CSP did it.
@@ -101,10 +113,69 @@ test('comparing files works under the CSP, without any violation', async ({ page
   await chooseFile(page, 'A', file('a.bin', Buffer.from([1, 2, 0, 4])));
   await chooseFile(page, 'B', file('b.bin', Buffer.from([1, 2, 0, 5])));
   await page.getByRole('button', { name: 'Compare' }).click();
-  await expect(page.getByTestId('status')).toContainText('first difference at byte 3');
+  await expect(page.getByTestId('status')).toContainText('first difference at byte 4 (offset 3); A: 4 B, B: 4 B.');
 
   expect(await violations(page)).toEqual([]);
   expect(requests.filter((url) => !url.startsWith('blob:'))).toEqual([]);
+});
+
+test('every kind of result, its analysis views and exports work under the CSP, without any violation', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const requests: string[] = [];
+  page.on('request', (request) => requests.push(request.url()));
+  const welcome = page.getByTestId('welcome');
+  const analysis = page.getByTestId('analysis');
+  // structure (JSON, XML): patterns with their charts, the structure and schema tabs, an export
+  // one page load: the violations are collected per page, and only the app's own files are loaded with it
+  for (const name of ['JSON', 'XML']) {
+    await welcome.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByTestId('tree-view')).toBeVisible();
+    await page.getByTestId('tree-patterns').getByRole('button').first().click();
+    await expect(analysis.getByTestId('values-view')).toBeVisible();
+    for (const [tab, ready] of [
+      ['Structure', 'icicle'],
+      ['Schema', 'schema-diff'],
+    ] as const) {
+      await analysis.getByRole('tab', { name: tab }).click();
+      await expect(analysis.getByTestId(ready)).toBeVisible();
+    }
+    const download = page.waitForEvent('download');
+    await page.getByTestId('tree-export').getByRole('button', { name: 'JSON', exact: true }).click();
+    await download;
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  }
+  // a table (CSV) with its statistics and heatmap, and an Excel workbook
+  await welcome.getByRole('button', { name: 'CSV', exact: true }).click();
+  await expect(page.getByTestId('table-view')).toBeVisible();
+  await expect(analysis.getByTestId('column-stats')).toBeVisible();
+  const sheet = (price: number) => [
+    {
+      name: 'Prices',
+      rows: [
+        ['sku', 'price'],
+        ['S1', price],
+      ],
+    },
+  ];
+  const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  for (const [side, price] of [
+    ['A', 1],
+    ['B', 2],
+  ] as const) {
+    const workbook = await writeWorkbook(sheet(price));
+    await chooseFile(page, side, {
+      name: `${side}.xlsx`,
+      mimeType: type,
+      buffer: Buffer.from(await workbook.arrayBuffer()),
+    });
+  }
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.getByTestId('summary')).toContainText('~1 cell changed');
+
+  expect(await violations(page)).toEqual([]);
+  expect(requests.filter((url) => !url.startsWith('blob:') && !url.startsWith('data:'))).toEqual([]);
 });
 
 test('the licenses page links the generated license files', async ({ page, request }) => {
