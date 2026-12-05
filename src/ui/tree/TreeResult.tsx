@@ -125,9 +125,9 @@ export function TreeResult({ client, summary, names, identicalBytes, onMatchByKe
           <div className="reformat-notice" role="note" key={suggestion.path} data-testid="key-suggestion">
             <p>
               <code>{suggestion.display}</code>: elements are compared by position, but{' '}
-              {formatNumber(suggestion.mismatched)} are compared with an element of a different{' '}
-              <code>{suggestion.key}</code>, or removed and added again - probably elements were inserted, removed or
-              re-ordered.{' '}
+              {formatNumber(suggestion.mismatched)} {suggestion.mismatched === 1 ? 'is' : 'are'} compared with an
+              element of a different <code>{suggestion.key}</code>, or removed and added again - probably elements were
+              inserted, removed or re-ordered.{' '}
               <button type="button" className="link" onClick={() => onMatchByKey(suggestion)}>
                 Match by {suggestion.key}
               </button>

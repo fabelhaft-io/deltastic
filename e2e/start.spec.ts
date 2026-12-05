@@ -26,6 +26,7 @@ for (const [name, ready] of [
   ['Text', 'diff-scroll'],
   ['JSON', 'tree-view'],
   ['CSV', 'table-view'],
+  ['XML', 'tree-view'],
 ] as const) {
   test(`the ${name} example fills both sides and compares them`, async ({ page }) => {
     await page.goto('./');
@@ -38,6 +39,18 @@ for (const [name, ready] of [
     await expect(page.locator('.app-header')).toHaveClass(/compact/);
   });
 }
+
+test('the XML example suggests matching the books by @id, and then shows only what changed', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('welcome').getByRole('button', { name: 'XML', exact: true }).click();
+  const summary = page.getByTestId('summary');
+  await expect(summary).toContainText('pasted text (A) · XML');
+  await summary.getByRole('button', { name: 'Match by @id' }).click();
+  // one book added, one removed, a price, a language and the date changed
+  await expect(summary).toContainText('~3 changed');
+  await expect(summary).toContainText('+1 added');
+  await expect(summary).toContainText('−1 removed');
+});
 
 /**
  * Wider fonts than Windows has, close to Linux's DejaVu Sans / DejaVu Sans Mono: layouts that fit only with Segoe UI
@@ -62,6 +75,7 @@ for (const fonts of ['system', 'wide'] as const) {
         ['Text', 'diff-scroll'],
         ['JSON', 'tree-view'],
         ['CSV', 'table-view'],
+        ['XML', 'tree-view'],
       ] as const) {
         await open();
         await page.getByTestId('welcome').getByRole('button', { name, exact: true }).click();

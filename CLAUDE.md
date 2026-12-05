@@ -506,8 +506,9 @@ Rules:
   Segoe UI / Consolas fails there. A `@media` block must come after the rules it overrides (same specificity: the
   later rule wins). Columns sized in `ch` are measured in the element's own font: the head rows of the change
   lists keep the rows' `--mono` on the grid and set `--sans` only on their labels, so head and rows line up.
-- **Empty page**: `Welcome` in `ComparePage` says what the tool does and offers three synthetic examples
-  (`ui/examples.ts`: text, JSON with a +5 % pattern, re-sorted CSV); it disappears once a side has input.
+- **Empty page**: `Welcome` in `ComparePage` says what the tool does and offers four synthetic examples
+  (`ui/examples.ts`: text, JSON with a +5 % pattern, re-sorted CSV, an XML catalog with a book inserted at the
+  top - match by `@id`); it disappears once a side has input.
 - **Motion**: short colour transitions on controls, none under `prefers-reduced-motion`. Focus is a visible ring
   (`:focus-visible`) on everything except text fields: they have a single border instead, `--accent` on hover and
   doubled (border + inset ring) while focused, so no second line appears around them. The file slots use the same
