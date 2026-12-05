@@ -160,11 +160,13 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoViolations(page);
     });
 
-    test('the licenses page', async ({ page }) => {
-      await page.goto('./#/licenses');
-      await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
-      await expectNoViolations(page);
-    });
+    for (const route of ['licenses', 'imprint']) {
+      test(`the ${route} page`, async ({ page }) => {
+        await page.goto(`./#/${route}`);
+        await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
+        await expectNoViolations(page);
+      });
+    }
   });
 }
 

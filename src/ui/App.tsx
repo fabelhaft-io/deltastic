@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { MoonIcon, SunIcon } from './brand/icons.tsx';
 import { Wordmark } from './brand/Wordmark.tsx';
 import { ComparePage } from './ComparePage.tsx';
+import { ImprintPage } from './ImprintPage.tsx';
 import { LicensesPage } from './LicensesPage.tsx';
 import { setTheme } from './theme.ts';
 import { useColorScheme } from './useColorScheme.ts';
@@ -19,7 +20,7 @@ export function App() {
 
   return (
     <div className="app">
-      <header className={`app-header${compact && route !== 'licenses' ? ' compact' : ''}`}>
+      <header className={`app-header${compact && route === 'compare' ? ' compact' : ''}`}>
         <h1>
           <a
             href="#/"
@@ -47,7 +48,15 @@ export function App() {
         </button>
       </header>
 
-      <main>{route === 'licenses' ? <LicensesPage /> : <ComparePage key={session} onResultShown={setCompact} />}</main>
+      <main>
+        {route === 'licenses' ? (
+          <LicensesPage />
+        ) : route === 'imprint' ? (
+          <ImprintPage />
+        ) : (
+          <ComparePage key={session} onResultShown={setCompact} />
+        )}
+      </main>
 
       <footer className="app-footer">
         {/* a new tab: a comparison on this page stays where it is */}
@@ -57,6 +66,9 @@ export function App() {
         </a>
         <a className="quiet" href="#/licenses">
           Licenses
+        </a>
+        <a className="quiet" href="#/imprint">
+          Imprint
         </a>
       </footer>
     </div>

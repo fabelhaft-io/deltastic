@@ -610,7 +610,12 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   padding-top: 1rem;
 }
 
-/* footer links (repository, licenses): in the footer's grey; the text colour (white in dark mode) under the pointer */
+/* the imprint's address as a plain block, not in the browser's italics */
+.imprint address {
+  font-style: normal;
+}
+
+/* footer links: in the footer's grey; the text colour (white in dark mode) under the pointer */
 .app-footer .quiet {
   color: var(--muted);
   text-decoration: none;

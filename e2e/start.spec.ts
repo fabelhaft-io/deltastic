@@ -204,3 +204,17 @@ test('the GitHub link opens in a new tab, without access to this page', async ({
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 });
+
+test('the footer links the imprint, with the address and a mail link', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Imprint', exact: true }).click();
+  await expect(page).toHaveURL(/#\/imprint$/);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Imprint (Impressum)');
+  await expect(page.locator('address')).toContainText('02977 Hoyerswerda');
+  await expect(page.getByRole('link', { name: 'deltastic@fabelhaft.io' })).toHaveAttribute(
+    'href',
+    'mailto:deltastic@fabelhaft.io',
+  );
+  await page.getByRole('link', { name: 'Back to the comparison' }).click();
+  await expect(page.getByTestId('welcome')).toBeVisible();
+});
