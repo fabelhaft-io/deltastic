@@ -6,6 +6,7 @@ import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { formatNumber } from '../format.ts';
 import { ignorable, messageOf } from '../text/requests.ts';
 import { useColorScheme } from '../useColorScheme.ts';
+import { bucketRows, heatmapColumnWidth } from './heatmapLayout.ts';
 
 /** Row buckets requested: one per two pixels of height. */
 const BUCKETS = 80;
@@ -13,11 +14,14 @@ const BUCKET_HEIGHT = 2;
 /** The strips for removed / added rows, left of the cells. */
 const STRIP = 6;
 const GAP = 4;
-const MAX_COLUMN_WIDTH = 32;
+/** The canvas border (left + right). */
+const BORDER = 2;
 
 interface TableHeatmapProps {
   client: WorkerClient<DeltasticRequests>;
   columns: TableColumnInfo[];
+  /** the merged rows (B's rows and the removed ones): the last bucket holds fewer than the others */
+  rows: number;
   /** a click on a column: its changes */
   onSelectColumn: (name: string) => void;
 }
@@ -26,8 +30,10 @@ interface TableHeatmapProps {
  * Where the changes are: the merged rows from top to bottom (downsampled into buckets), one column per table
  * column, darker where more cells changed; the strips on the left show removed (red) and added (blue) rows.
  */
-export function TableHeatmap({ client, columns, onSelectColumn }: TableHeatmapProps) {
+export function TableHeatmap({ client, columns, rows: mergedRows, onSelectColumn }: TableHeatmapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [available, setAvailable] = useState(0);
   const [heatmap, setHeatmap] = useState<Heatmap | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -43,13 +49,25 @@ export function TableHeatmap({ client, columns, onSelectColumn }: TableHeatmapPr
       });
   }, [client]);
 
-  const columnWidth = heatmap
-    ? Math.max(2, Math.min(MAX_COLUMN_WIDTH, Math.floor(720 / Math.max(1, heatmap.columns))))
-    : 0;
+  // the width the frame offers (a phone: less than the 720 px the columns share at most)
+  const shown = heatmap !== null && heatmap.buckets > 0;
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setAvailable(frame.clientWidth));
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [shown]);
+
   const left = 2 * STRIP + GAP;
+  const columnWidth = heatmap
+    ? heatmapColumnWidth(heatmap.columns, available > 0 ? Math.max(1, available - left - BORDER) : 0)
+    : 0;
   const width = heatmap ? left + heatmap.columns * columnWidth : 0;
   const height = heatmap ? heatmap.buckets * BUCKET_HEIGHT : 0;
-  const rowsTotal = heatmap ? heatmap.buckets * heatmap.rowsPerBucket : 0;
+  const overflows = available > 0 && width + BORDER > available;
 
   // redraw with the other colours when the system switches light / dark
   const scheme = useColorScheme();
@@ -113,8 +131,7 @@ export function TableHeatmap({ client, columns, onSelectColumn }: TableHeatmapPr
     const box = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - box.left;
     const bucket = Math.min(heatmap.buckets - 1, Math.max(0, Math.floor((event.clientY - box.top) / BUCKET_HEIGHT)));
-    const first = bucket * heatmap.rowsPerBucket + 1;
-    const last = Math.min(rowsTotal, first + heatmap.rowsPerBucket - 1);
+    const { first, last } = bucketRows(bucket, heatmap.rowsPerBucket, heatmap.buckets, mergedRows);
     const rows = first === last ? `row ${formatNumber(first)}` : `rows ${formatNumber(first)}–${formatNumber(last)}`;
     if (x < left) {
       const removed = heatmap.removed[bucket] ?? 0;
@@ -138,15 +155,25 @@ export function TableHeatmap({ client, columns, onSelectColumn }: TableHeatmapPr
           rows top to bottom, one stripe per column; the strips on the left: removed and added rows
         </span>
       </header>
-      <canvas
-        ref={canvasRef}
-        style={{ width, height }}
-        onMouseMove={describe}
-        onMouseLeave={() => setHover(null)}
-        onClick={click}
-        role="img"
-        aria-label="Changed cells per region of the table"
-      />
+      {/* its own scroll region if even 2 px per column are too wide (CLAUDE.md, "Layout": no page scrolls sideways) */}
+      <div
+        className="heatmap-frame"
+        ref={frameRef}
+        tabIndex={overflows ? 0 : undefined}
+        aria-label={overflows ? 'Heatmap: arrow keys scroll sideways' : undefined}
+        role={overflows ? 'group' : undefined}
+        data-testid="heatmap-frame"
+      >
+        <canvas
+          ref={canvasRef}
+          style={{ width, height }}
+          onMouseMove={describe}
+          onMouseLeave={() => setHover(null)}
+          onClick={click}
+          role="img"
+          aria-label="Changed cells per region of the table"
+        />
+      </div>
       <p className="hint heatmap-hover">
         {hover ?? 'Point at the heatmap to see the rows and column; click a column to list its changes.'}
       </p>

@@ -7,16 +7,24 @@ export function formatNumber(value: number): string {
   return number.format(value);
 }
 
+const UNITS = ['KB', 'MB', 'GB'] as const;
+
+/**
+ * Decimal units (1 KB = 1,000 B): whole bytes, one decimal for KB / MB, two for GB. The value is rounded before the
+ * unit is chosen, so 999,999 B reads "1 MB", never "1,000 KB".
+ */
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${number.format(bytes)} B`;
+  if (Math.round(bytes) < 1000) {
+    return `${number.format(Math.round(bytes))} B`;
   }
-  const units = ['KB', 'MB', 'GB'];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
+  let value = bytes / 1000;
+  for (let unit = 0; ; unit++) {
+    const last = unit === UNITS.length - 1;
+    const scale = last ? 100 : 10;
+    const rounded = Math.round(value * scale) / scale;
+    if (rounded < 1000 || last) {
+      return `${(last ? decimalGb : decimal).format(rounded)} ${UNITS[unit]}`;
+    }
+    value /= 1000;
   }
-  return `${(units[unit] === 'GB' ? decimalGb : decimal).format(value)} ${units[unit]}`;
 }

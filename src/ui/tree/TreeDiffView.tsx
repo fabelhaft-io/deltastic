@@ -138,6 +138,7 @@ export function TreeDiffView({ client, current, onSelect }: TreeDiffViewProps) {
             first={list.first}
             visibleRows={list.fullRows}
             onJump={(row) => scrollToRow(row, 'third')}
+            onError={report}
           />
         )}
       </div>

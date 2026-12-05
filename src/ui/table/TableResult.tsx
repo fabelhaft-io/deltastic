@@ -318,7 +318,13 @@ function TableSheetResult({ client, summary, names, identicalBytes, onMatchByKey
             onSelectColumn={selectColumn}
             byKey={summary.keyColumns.length > 0}
           />
-          <TableHeatmap client={client} columns={columns} onSelectColumn={selectColumn} />
+          <TableHeatmap
+            client={client}
+            columns={columns}
+            // the merged rows: every row of B, and the rows only A has
+            rows={stats.rowsB + stats.rowsRemoved}
+            onSelectColumn={selectColumn}
+          />
           <div className="diff-toolbar">
             <span className="downloads" data-testid="table-export">
               Export:{' '}

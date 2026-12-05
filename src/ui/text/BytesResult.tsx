@@ -26,8 +26,9 @@ export function BytesResult({
         <p className="result identical">The files are identical ({formatBytes(bytes.sizeA)}).</p>
       ) : (
         <p className="result different">
-          The files differ: first difference at byte {formatNumber(bytes.firstDifferenceAt ?? 0)} (A:{' '}
-          {formatBytes(bytes.sizeA)}, B: {formatBytes(bytes.sizeB)}).
+          {/* byte 1 is the first byte; the offset counts from 0, as in hex editors */}
+          The files differ: first difference at byte {formatNumber((bytes.firstDifferenceAt ?? 0) + 1)} (offset{' '}
+          {formatNumber(bytes.firstDifferenceAt ?? 0)}); A: {formatBytes(bytes.sizeA)}, B: {formatBytes(bytes.sizeB)}.
         </p>
       )}
     </>

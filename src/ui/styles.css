@@ -953,12 +953,13 @@ input[type='search']::-webkit-search-cancel-button {
   height: 1px;
 }
 
-/* the viewport stays in place while the scrollbar moves; the rows are swapped in (TextDiffView) */
+/* the viewport stays in place while the scrollbar moves; the rows are swapped in (TextDiffView). `clip`, not
+   `hidden`: a hidden box is a scroll container, and focusing a button in a row below its edge would scroll it */
 .diff-viewport {
   position: sticky;
   top: 0;
   height: 100%;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .row {
@@ -1350,7 +1351,7 @@ button.change-row:hover {
   box-sizing: border-box;
   padding-right: 1ch;
   white-space: pre;
-  overflow: hidden;
+  overflow: clip; /* not a scroll container: a focused button must not scroll the row (see .diff-viewport) */
 }
 
 .tree-row .expander {
@@ -1646,7 +1647,7 @@ button.chip.pattern-chip {
   display: flex;
   height: 24px; /* ROW_HEIGHT in TableDiffView.tsx */
   line-height: 24px;
-  overflow: hidden;
+  overflow: clip; /* not a scroll container: a focused cell must not scroll the row (see .diff-viewport) */
   white-space: nowrap;
   font-family: var(--mono);
   font-size: 0.8125rem;
@@ -1812,6 +1813,11 @@ button.chip.pattern-chip {
   display: block;
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
+}
+
+/* the columns narrow to the width; with very many columns (2 px each) the heatmap scrolls on its own */
+.heatmap-frame {
+  overflow-x: auto;
 }
 
 .heatmap-hover {

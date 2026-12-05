@@ -158,6 +158,9 @@ export function TableChangesList({ client, count, current, onSelect, group, onCl
       <div
         className="changes-scroll"
         ref={list.scrollRef}
+        tabIndex={0}
+        aria-label="Changes: arrow keys scroll, Tab moves through the changes, n / p jump between changes"
+        data-testid="changes-scroll"
         onScroll={list.onScroll}
         style={{ '--content-height': `${list.naturalHeight}px` } as CSSProperties}
       >

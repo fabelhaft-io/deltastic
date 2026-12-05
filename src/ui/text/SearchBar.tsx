@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests, SearchInfo } from '../../worker/protocol.ts';
 import { formatNumber } from '../format.ts';
@@ -64,6 +64,17 @@ export function SearchBar({ client, inputRef, applied, current, onApplied, onSte
             : `${formatNumber(applied.total)} ${applied.total === 1 ? 'match' : 'matches'}`;
   const canStep = upToDate && applied.total > 0;
 
+  // Enter while the typed query is not searched yet (the debounce): step once its hits are there, not through the
+  // hits of the previous query
+  const pendingStep = useRef<'next' | 'previous' | null>(null);
+  useEffect(() => {
+    const direction = pendingStep.current;
+    if (upToDate && direction !== null) {
+      pendingStep.current = null;
+      onStep(direction);
+    }
+  });
+
   return (
     <div className="search" role="search">
       <input
@@ -72,11 +83,21 @@ export function SearchBar({ client, inputRef, applied, current, onApplied, onSte
         placeholder="Search A and B (/)"
         aria-label="Search in both files"
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          if (event.target.value === '') {
+            pendingStep.current = null;
+          }
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault();
-            onStep(event.shiftKey ? 'previous' : 'next');
+            const direction = event.shiftKey ? 'previous' : 'next';
+            if (upToDate) {
+              onStep(direction);
+            } else if (query !== '') {
+              pendingStep.current = direction;
+            }
           } else if (event.key === 'Escape') {
             event.preventDefault();
             onLeave();

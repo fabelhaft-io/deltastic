@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RULER } from '../../core/diff/text/layout.ts';
-import { RequestError } from '../../worker/client.ts';
 import { useColorScheme } from '../useColorScheme.ts';
+import { ignorable } from './requests.ts';
 
 interface RulerProps {
   /** the marks of the current layout, one flag byte (see `RULER`) per bucket */
@@ -12,6 +12,8 @@ interface RulerProps {
   first: number;
   visibleRows: number;
   onJump: (row: number) => void;
+  /** the marks couldn't be loaded (superseded / cancelled requests are not reported): shown by the view */
+  onError: (reason: unknown) => void;
 }
 
 const WIDTH = 14;
@@ -20,18 +22,22 @@ const WIDTH = 14;
  * Overview ruler: where in the whole diff the changes are (left half: changed in A, right half: changed in B),
  * plus the visible window. Click to jump. The marks come from the worker, one byte per pixel row.
  */
-export function Ruler({ load, layout, height, first, visibleRows, onJump }: RulerProps) {
+export function Ruler({ load, layout, height, first, visibleRows, onJump, onError }: RulerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [marks, setMarks] = useState<{ layoutId: number; data: Uint8Array } | null>(null);
   const buckets = Math.max(1, Math.floor(height));
 
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  });
   useEffect(() => {
     let active = true;
     load(buckets)
       .then((data) => active && setMarks({ layoutId: layout.layoutId, data }))
       .catch((reason: unknown) => {
-        if (!(reason instanceof RequestError && (reason.code === 'superseded' || reason.code === 'cancelled'))) {
-          throw reason;
+        if (active && !ignorable(reason)) {
+          onErrorRef.current(reason);
         }
       });
     return () => {

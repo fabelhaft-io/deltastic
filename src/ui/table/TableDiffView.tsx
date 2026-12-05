@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type UIEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from 'react';
 import { ROW } from '../../core/diff/table/diff.ts';
 import { CELL, type TableCell, type TableColumnInfo, type TableRow } from '../../core/diff/table/view.ts';
 import type { WorkerClient } from '../../worker/client.ts';
@@ -101,24 +101,41 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
   const cacheKey = `${layoutId} ${fetched.join(',')}`;
   const cache = usePages<TableRow>(cacheKey, total, list.first, list.visibleRows, layout ? fetchPage : null, report);
 
-  // the current change: its row and column, scrolled into view
+  // the current change: its row and column, scrolled into view once per change. A new layout (a fold opened,
+  // "Changed rows only") locates it again for the highlight but doesn't scroll back to it.
   const [located, setLocated] = useState<{ number: number; row: number; column: number } | null>(null);
   const { scrollToRow } = list;
+  // the latest scrolling helpers, read when the answer arrives: `scrollToRow` changes with every scrolled row and
+  // must not re-run the effect (it would scroll back on every scroll)
+  const latest = useRef({ scrollToRow, shown });
   useEffect(() => {
-    if (current === null || !layout) {
+    latest.current = { scrollToRow, shown };
+  });
+  const scrolledTo = useRef<number | null>(null);
+  useEffect(() => {
+    if (current === null) {
+      scrolledTo.current = null;
       return;
     }
+    if (!layout) {
+      return;
+    }
+    let active = true;
     client
       .request('tableLocate', { layoutId: layout.layoutId, number: current })
       .then((at) => {
-        if (!at) {
+        if (!at || !active) {
           return;
         }
         setLocated({ number: current, ...at });
-        if (at.row >= 0) {
-          scrollToRow(at.row, 'nearest');
+        if (scrolledTo.current === current) {
+          return;
         }
-        const position = shown.indexOf(at.column);
+        scrolledTo.current = current;
+        if (at.row >= 0) {
+          latest.current.scrollToRow(at.row, 'nearest');
+        }
+        const position = latest.current.shown.indexOf(at.column);
         const element = scrollRef.current;
         if (position >= 0 && element) {
           const left = position * COLUMN_WIDTH;
@@ -131,9 +148,10 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
         }
       })
       .catch(report);
-    // `shown` only matters for the horizontal position; re-running on it would scroll back after every toggle
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, current, layout, report, scrollToRow, scrollRef]);
+    return () => {
+      active = false;
+    };
+  }, [client, current, layout, report, scrollRef]);
 
   const totalWidth = GUTTER_WIDTH + shown.length * COLUMN_WIDTH;
   const cellsOffset = windowStart * COLUMN_WIDTH - scrollLeft;
@@ -149,11 +167,13 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
         {fetched.map((index, i) => {
           const column = columns[index] as TableColumnInfo;
           const change = column.change;
-          const sign = column.state === 'added' ? SIGNS.added : column.state === 'removed' ? SIGNS.removed : '';
+          // an ignored column isn't a change, also if only one side has it (its cells show as ignored)
+          const state = column.ignored ? 'same' : column.state;
+          const sign = state === 'added' ? SIGNS.added : state === 'removed' ? SIGNS.removed : '';
           const title = `${column.name}${column.key ? ' (key)' : ''}${column.ignored ? ' (ignored)' : ''}${
             column.changed > 0 ? ` - ${formatNumber(column.changed)} changed` : ''
           }`;
-          const className = `table-cell${column.state === 'same' ? '' : ` ${column.state}`}${
+          const className = `table-cell${state === 'same' ? '' : ` ${state}`}${
             column.ignored ? ' ignored' : ''
           }${currentColumn === index && currentRow === -1 ? ' current' : ''}`;
           return (
@@ -192,7 +212,15 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
       rows.push(
         <div key={i} className="table-row fold" role="row" aria-rowindex={i + 2}>
           <span role="cell">
-            <button type="button" className="link" onClick={() => setExpanded((open) => [...open, fold])}>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                // the button goes away with the fold: keep the keyboard focus in the rows
+                scrollRef.current?.focus({ preventScroll: true });
+                setExpanded((open) => [...open, fold]);
+              }}
+            >
               … {formatNumber(row.count)} unchanged {row.count === 1 ? 'row' : 'rows'}
             </button>
           </span>
@@ -261,6 +289,7 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
               first={list.first}
               visibleRows={list.fullRows}
               onJump={(row) => scrollToRow(row, 'third')}
+              onError={report}
             />
           </div>
         )}

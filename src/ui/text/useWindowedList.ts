@@ -32,21 +32,13 @@ export function useWindowedList(total: number, rowHeight: number) {
       if (!element) {
         return null;
       }
-      let top: number;
-      if (align === 'third') {
-        top = row - Math.floor(fullRows / 3);
-      } else if (row < first) {
-        top = row;
-      } else if (row >= first + fullRows) {
-        top = row - fullRows + 1;
-      } else {
-        return element.scrollTop;
+      const target = scrollTopForRow(row, align, { firstFloat, fullRows, maxFirst, scaled, maxScrollTop, rowHeight });
+      if (target !== null) {
+        element.scrollTop = target;
       }
-      top = Math.max(0, Math.min(top, maxFirst));
-      element.scrollTop = scaled ? (maxFirst > 0 ? (top / maxFirst) * maxScrollTop : 0) : top * rowHeight;
       return element.scrollTop;
     },
-    [fullRows, first, maxFirst, scaled, maxScrollTop, rowHeight],
+    [firstFloat, fullRows, maxFirst, scaled, maxScrollTop, rowHeight],
   );
 
   const onScroll = useCallback((event: UIEvent<HTMLElement>) => setScrollTop(event.currentTarget.scrollTop), []);
@@ -67,6 +59,43 @@ export function useWindowedList(total: number, rowHeight: number) {
     onScroll,
     scrollToRow,
   };
+}
+
+export interface WindowMetrics {
+  /** the first visible row with its fraction (the part scrolled out of view) */
+  firstFloat: number;
+  fullRows: number;
+  maxFirst: number;
+  scaled: boolean;
+  maxScrollTop: number;
+  rowHeight: number;
+}
+
+/**
+ * The scrollTop that shows `row` (null: it is fully visible already, for `nearest`). A whole number, rounded so the
+ * row ends up inside the viewport: in a scaled list one pixel is a fraction of a row, and a target rounded the
+ * wrong way would leave the row just below (moving down) or above (moving up) the viewport.
+ */
+export function scrollTopForRow(row: number, align: ScrollAlign, metrics: WindowMetrics): number | null {
+  const { firstFloat, fullRows, maxFirst, scaled, maxScrollTop, rowHeight } = metrics;
+  const EPSILON = 1e-6;
+  let top: number;
+  let round: (value: number) => number;
+  if (align === 'third') {
+    top = row - Math.floor(fullRows / 3);
+    round = Math.round;
+  } else if (row < firstFloat - EPSILON) {
+    top = row;
+    round = Math.floor;
+  } else if (row + 1 > firstFloat + fullRows + EPSILON) {
+    top = row - fullRows + 1;
+    round = Math.ceil;
+  } else {
+    return null;
+  }
+  top = Math.max(0, Math.min(top, maxFirst));
+  const exact = scaled ? (maxFirst > 0 ? (top / maxFirst) * maxScrollTop : 0) : top * rowHeight;
+  return round(exact);
 }
 
 export interface Page<T> {

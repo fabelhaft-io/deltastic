@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { RowLine } from '../../core/diff/text/layout.ts';
-import { RequestError, type WorkerClient } from '../../worker/client.ts';
+import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { formatNumber } from '../format.ts';
+import { ignorable, messageOf } from './requests.ts';
 
 /** The line(s) of a clicked row, by index in A and B. */
 export interface Selection {
@@ -19,15 +20,22 @@ interface LineDetailProps {
 /** The full text of the selected line(s), wrapped, with the word diff - for lines too long for a row. */
 export function LineDetail({ client, selection, onClose }: LineDetailProps) {
   const [detail, setDetail] = useState<{ a: RowLine | null; b: RowLine | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     client
       .request('lineDetail', selection, { key: 'lineDetail' })
-      .then((result) => active && setDetail(result))
+      .then((result) => {
+        if (active) {
+          setDetail(result);
+          setError(null);
+        }
+      })
       .catch((reason: unknown) => {
-        if (!(reason instanceof RequestError && (reason.code === 'superseded' || reason.code === 'cancelled'))) {
-          throw reason;
+        if (active && !ignorable(reason)) {
+          setDetail(null);
+          setError(messageOf(reason));
         }
       });
     return () => {
@@ -43,6 +51,7 @@ export function LineDetail({ client, selection, onClose }: LineDetailProps) {
           Close
         </button>
       </header>
+      {error && <p className="error">{error}</p>}
       {detail && (
         <div className="detail-sides">
           <DetailSide label="A" line={detail.a} />
@@ -75,7 +84,13 @@ function DetailSide({ label, line }: { label: string; line: RowLine | null }) {
             : line.text}
         </pre>
       )}
-      {line && line.cut > 0 && <p className="note">… {formatNumber(line.cut)} more characters not shown.</p>}
+      {line && line.cut > 0 && (
+        <p className="note">
+          {line.partial
+            ? `… about ${formatNumber(line.cut)} more characters: this line is too long to read from the file in full.`
+            : `… ${formatNumber(line.cut)} more characters not shown.`}
+        </p>
+      )}
     </div>
   );
 }

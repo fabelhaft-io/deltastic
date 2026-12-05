@@ -258,7 +258,7 @@ function Side({ label, name, info }: { label: string; name: string; info: TreeSi
       <dt>{label}</dt>
       <dd>
         <span className="name">{name}</span> · {FORMAT_LABELS[info.format]} · {formatBytes(info.sizeBytes)} ·{' '}
-        {formatNumber(info.nodes)} values
+        {formatNumber(info.nodes)} {info.nodes === 1 ? 'value' : 'values'}
       </dd>
     </>
   );

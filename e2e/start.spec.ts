@@ -82,6 +82,23 @@ for (const fonts of ['system', 'wide'] as const) {
         await expect(page.getByTestId(ready)).toBeVisible();
         await expectNoHorizontalScroll(page);
       }
+
+      // a table with many columns: the heatmap narrows its columns (and scrolls on its own beyond 2 px each)
+      for (const columns of [24, 400]) {
+        await open();
+        const table = (value: string) =>
+          [
+            Array.from({ length: columns }, (_, i) => `c${i}`).join(','),
+            ...Array.from({ length: 5 }, (_, row) =>
+              Array.from({ length: columns }, (_, i) => (i % 3 === 0 ? `${value}${row}` : `${row}.${i}`)).join(','),
+            ),
+          ].join('\n');
+        await page.getByLabel('Original (A)').fill(table('a'));
+        await page.getByLabel('Changed (B)').fill(table('b'));
+        await page.getByRole('button', { name: 'Compare', exact: true }).click();
+        await expect(page.getByTestId('table-heatmap').getByRole('img')).toBeVisible();
+        await expectNoHorizontalScroll(page);
+      }
     });
   });
 }

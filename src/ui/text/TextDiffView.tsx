@@ -304,15 +304,20 @@ export function TextDiffView({ client, summary }: TextDiffViewProps) {
   }, [currentHit, hitRow, term, metrics]);
 
   // --- cursor, selection, keyboard --------------------------------------------------------------------------
-  const activate = useCallback((index: number, row: Row) => {
-    setCursor(index);
-    if (row.type === 'fold') {
-      setExpanded((current) => [...current, row.block]);
-      return;
-    }
-    setSelection({ a: row.a?.index ?? null, b: row.b?.index ?? null });
-    setDetailOpen(true);
-  }, []);
+  const activate = useCallback(
+    (index: number, row: Row) => {
+      setCursor(index);
+      if (row.type === 'fold') {
+        // a clicked fold button goes away with the fold: keep the keyboard focus in the diff
+        scrollRef.current?.focus({ preventScroll: true });
+        setExpanded((current) => [...current, row.block]);
+        return;
+      }
+      setSelection({ a: row.a?.index ?? null, b: row.b?.index ?? null });
+      setDetailOpen(true);
+    },
+    [scrollRef],
+  );
 
   // the open detail panel follows the cursor
   const cursorRow = cursor === null ? undefined : cache.get(cursor);
@@ -571,6 +576,7 @@ export function TextDiffView({ client, summary }: TextDiffViewProps) {
               lastJump.current = null;
               scrollToRow(row, 'third');
             }}
+            onError={report}
           />
         )}
       </div>

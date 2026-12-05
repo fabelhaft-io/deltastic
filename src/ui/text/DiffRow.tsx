@@ -108,7 +108,13 @@ function LineText({ line, search, className }: { line: RowLine | null; search: S
             <span key={i}>{piece.text}</span>
           );
         })}
-        {line.cut > 0 && <span className="cut"> … +{formatNumber(line.cut)} characters (Enter: full line)</span>}
+        {line.cut > 0 && (
+          <span className="cut">
+            {line.partial
+              ? ` … about +${formatNumber(line.cut)} characters (Enter: more of the line)`
+              : ` … +${formatNumber(line.cut)} characters (Enter: full line)`}
+          </span>
+        )}
       </span>
     </span>
   );

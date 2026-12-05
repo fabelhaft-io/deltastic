@@ -82,8 +82,9 @@ function Side({ label, name, info }: { label: string; name: string; info: TextSi
     <>
       <dt>{label}</dt>
       <dd>
-        <span className="name">{name}</span> · {formatNumber(info.lines)} lines · {formatBytes(info.sizeBytes)} ·{' '}
-        {encodingName(info)} · {info.lineEndings === 'none' ? 'no line breaks' : info.lineEndings}
+        <span className="name">{name}</span> · {formatNumber(info.lines)} {info.lines === 1 ? 'line' : 'lines'} ·{' '}
+        {formatBytes(info.sizeBytes)} · {encodingName(info)} ·{' '}
+        {info.lineEndings === 'none' ? 'no line breaks' : info.lineEndings}
       </dd>
     </>
   );
