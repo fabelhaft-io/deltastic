@@ -111,3 +111,29 @@ test.describe('light / dark toggle', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   });
 });
+
+test('emptying one side drops the result; the other side stays and Compare works again', async ({ page }) => {
+  await page.goto('./');
+  const main = page.locator('.actions button');
+  await page.getByTestId('welcome').getByRole('button', { name: 'Text', exact: true }).click();
+  await expect(page.getByTestId('diff-scroll')).toBeVisible();
+
+  // "Clear text" of side B
+  await page.getByRole('button', { name: 'Clear text' }).nth(1).click();
+  await expect(page.getByLabel('Changed (B)')).toHaveValue('');
+  await expect(page.getByLabel('Original (A)')).not.toHaveValue('');
+  await expect(page.getByTestId('summary')).toHaveCount(0);
+  await expect(main).toHaveText('Compare');
+  await expect(main).toBeDisabled();
+
+  await page.getByLabel('Changed (B)').fill('# server settings\n');
+  await expect(main).toBeEnabled();
+  await main.click();
+  await expect(page.getByTestId('summary')).toBeVisible();
+  await expect(main).toHaveText('Clear');
+
+  // both sides emptied by hand: the empty page is back
+  await page.getByRole('button', { name: 'Clear text' }).first().click();
+  await page.getByRole('button', { name: 'Clear text' }).first().click();
+  await expect(page.getByTestId('welcome')).toBeVisible();
+});

@@ -95,6 +95,22 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
     setLargeWarning(null);
   }
 
+  /**
+   * A side changed in its box. Emptied ("Clear text", "Remove file", deleting the text): the result shown no longer
+   * belongs to anything, so it goes (and a running comparison stops); the empty page returns once both are empty.
+   */
+  function changeSlot(side: 'a' | 'b', next: SlotState) {
+    (side === 'a' ? setSlotA : setSlotB)(next);
+    if (!slotInput(next)) {
+      if (state.status !== 'idle') {
+        reset();
+        lastRun.current = null;
+        setSheet(null);
+      }
+      setLargeWarning(null);
+    }
+  }
+
   // the result shows exactly these inputs: the main button clears instead of comparing the same again
   const shownCurrent =
     state.status === 'done' &&
@@ -110,7 +126,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
   return (
     <>
       <section className="file-slots" aria-label="Files to compare">
-        <FileSlot label="Original (A)" side="A" slot={slotA} onChange={setSlotA} />
+        <FileSlot label="Original (A)" side="A" slot={slotA} onChange={(next) => changeSlot('a', next)} />
         <button
           type="button"
           className="swap"
@@ -125,7 +141,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
         >
           <SwapIcon />
         </button>
-        <FileSlot label="Changed (B)" side="B" slot={slotB} onChange={setSlotB} />
+        <FileSlot label="Changed (B)" side="B" slot={slotB} onChange={(next) => changeSlot('b', next)} />
       </section>
 
       <div className="actions">
