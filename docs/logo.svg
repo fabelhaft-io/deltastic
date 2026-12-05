@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 56" width="220" height="56" role="img" aria-label="deltastic">
   <style>
     .delta { fill: #ff0059; }
-    .rest { fill: #1b1f24; }
-    @media (prefers-color-scheme: dark) { .rest { fill: #e6edf3; } }
+    .rest { fill: #1f5fa8; }
+    @media (prefers-color-scheme: dark) { .rest { fill: #8cbcf5; } }
     text { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 38px; }
   </style>
   <text x="2" y="41"><tspan class="delta">delta</tspan><tspan class="rest">stic</tspan></text>

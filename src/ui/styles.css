@@ -284,6 +284,10 @@ button.link:not(:disabled):hover {
   color: var(--brand);
 }
 
+.wordmark .stic {
+  color: var(--changed-b);
+}
+
 .tagline {
   margin: var(--space-1) 0 0;
   color: var(--muted);
