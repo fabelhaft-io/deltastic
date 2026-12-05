@@ -480,7 +480,11 @@ Rules:
   options; the worker is terminated by the unmount). One breakpoint, `max-width: 40rem`: slots stack (the swap icon turns), the toolbars
   wrap. No page scrolls sideways on a phone (`e2e/start.spec.ts`): wide content lives in its own scroll region,
   and a scroll region that holds `.visually-hidden` text is `position: relative` (otherwise the absolutely
-  positioned text escapes it and widens the page).
+  positioned text escapes it and widens the page). That test runs twice: with the system fonts and with wider ones
+  (Verdana / Courier New, close to Linux's DejaVu fonts), because CI runs on Linux and a layout that fits only with
+  Segoe UI / Consolas fails there. A `@media` block must come after the rules it overrides (same specificity: the
+  later rule wins). Columns sized in `ch` are measured in the element's own font: the head rows of the change
+  lists keep the rows' `--mono` on the grid and set `--sans` only on their labels, so head and rows line up.
 - **Empty page**: `Welcome` in `ComparePage` says what the tool does and offers three synthetic examples
   (`ui/examples.ts`: text, JSON with a +5 % pattern, re-sorted CSV); it disappears once a side has input.
 - **Motion**: short colour transitions on controls, none under `prefers-reduced-motion`. Focus is a visible ring

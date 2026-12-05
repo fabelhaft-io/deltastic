@@ -39,24 +39,38 @@ for (const [name, ready] of [
   });
 }
 
-test.describe('on a phone', () => {
-  test.use({ viewport: { width: 375, height: 740 } });
+/**
+ * Wider fonts than Windows has, close to Linux's DejaVu Sans / DejaVu Sans Mono: layouts that fit only with Segoe UI
+ * and Consolas fail here too, not only in CI. The style is added by the test, so the page's CSP is bypassed.
+ */
+const WIDE_FONTS = ':root { --sans: Verdana, sans-serif !important; --mono: "Courier New", monospace !important; }';
 
-  test('the start page and every kind of result fit the width', async ({ page }) => {
-    await page.goto('./');
-    await expectNoHorizontalScroll(page);
-    for (const [name, ready] of [
-      ['Text', 'diff-scroll'],
-      ['JSON', 'tree-view'],
-      ['CSV', 'table-view'],
-    ] as const) {
-      await page.goto('./');
-      await page.getByTestId('welcome').getByRole('button', { name, exact: true }).click();
-      await expect(page.getByTestId(ready)).toBeVisible();
+for (const fonts of ['system', 'wide'] as const) {
+  test.describe(`on a phone (${fonts} fonts)`, () => {
+    test.use({ viewport: { width: 375, height: 740 }, bypassCSP: fonts === 'wide' });
+
+    test('the start page and every kind of result fit the width', async ({ page }) => {
+      const open = async () => {
+        await page.goto('./');
+        if (fonts === 'wide') {
+          await page.addStyleTag({ content: WIDE_FONTS });
+        }
+      };
+      await open();
       await expectNoHorizontalScroll(page);
-    }
+      for (const [name, ready] of [
+        ['Text', 'diff-scroll'],
+        ['JSON', 'tree-view'],
+        ['CSV', 'table-view'],
+      ] as const) {
+        await open();
+        await page.getByTestId('welcome').getByRole('button', { name, exact: true }).click();
+        await expect(page.getByTestId(ready)).toBeVisible();
+        await expectNoHorizontalScroll(page);
+      }
+    });
   });
-});
+}
 
 test('the main button compares, and clears once the result shows the current inputs', async ({ page }) => {
   await page.goto('./');
