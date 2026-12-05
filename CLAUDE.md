@@ -421,7 +421,7 @@ Rules:
 - **Checked by axe** (`e2e/accessibility.spec.ts`, WCAG 2.1 A / AA): the start page, every kind of result (text,
   tree, table, Excel with tabs) and the licenses page, in light and dark mode. A new view or state gets a case
   there. The start page and an example result are also checked at phone width. Text colours keep 4.5:1 on every
-  background they appear on (the red of side A is `#c00043` in light mode, `#ff7aa6` in dark mode, for that reason). The check waits until
+  background they appear on (the red of side A is `#c00043` in light mode, `#ff94b8` in dark mode, for that reason). The check waits until
   running transitions end, so it sees the final colours.
 - **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
   view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
@@ -439,9 +439,10 @@ Rules:
 - **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`,
   `--accent-hover`, `--brand`, the change colours), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii
   `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark
-  mode only overrides colours.
+  mode only overrides colours. Dark mode is a mid grey (`--bg` `#333333`, `--surface` `#3d3d3d`), not black, so
+  its text colours are lighter than usual to keep 4.5:1 on both.
 - **Brand**: the wordmark is "deltastic" with "delta" in `#ff0059` (`--brand`, both modes; large bold text, so
-  3:1 suffices - it has 3.9:1 on white), no icon in the header. Side A uses the same hue (`--changed-a` and its
+  3:1 suffices - it has 3.9:1 on white, 3.2:1 on the dark grey), no icon in the header. Side A uses the same hue (`--changed-a` and its
   backgrounds are darker / lighter shades of it). System fonts only. `docs/logo.svg` is the same wordmark with
   fixed colours; the favicon a delta outline in `#ff0059`.
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /

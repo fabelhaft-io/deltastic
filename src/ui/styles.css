@@ -61,26 +61,27 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0d1117;
+    /* a mid grey, not black: text colours keep 4.5:1 on --bg and --surface */
+    --bg: #333333;
     --fg: #e6edf3;
-    --muted: #8d96a0;
-    --border: #30363d;
-    --surface: #161b22;
-    --accent: #4c8ed9;
+    --muted: #b4bcc4;
+    --border: #555555;
+    --surface: #3d3d3d;
+    --accent: #7ab4f5;
     --accent-fg: #0d1117;
-    --same: #6ca4e8;
-    --changed: #ff7aa6;
-    --error: #ff7b72;
-    --changed-a: #ff7aa6;
-    --changed-b: #6ca4e8;
-    --bg-a: #47101f;
-    --bg-b: #12365e;
-    --word-a: #8a1035;
-    --word-b: #1f5596;
-    --ruler-window: rgba(141, 150, 160, 0.25);
-    --hit: #6b5a00;
+    --same: #8cbcf5;
+    --changed: #ff94b8;
+    --error: #ff9a92;
+    --changed-a: #ff94b8;
+    --changed-b: #8cbcf5;
+    --bg-a: #55203a;
+    --bg-b: #1d3f64;
+    --word-a: #9c1a42;
+    --word-b: #2a62a8;
+    --ruler-window: rgba(180, 188, 196, 0.25);
+    --hit: #7a6500;
     --hit-current: #a87400;
-    --accent-hover: #6ca4e8;
+    --accent-hover: #9cc7f8;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   }
 }
@@ -1200,15 +1201,17 @@ button.change-row:hover {
 
 .tree-row .values {
   display: inline-flex;
+  /* centred, not stretched to the arrow's line height: each value box is as high as its own text */
+  align-items: center;
   gap: 0.75ch;
   min-width: 0;
 }
 
 .tree-row .value {
+  /* lower than the row (24 px), so the value boxes of neighbouring rows keep a gap */
   overflow: hidden;
   text-overflow: ellipsis;
-  /* lower than the row, so the values of neighbouring rows keep a gap */
-  line-height: 19px;
+  line-height: 18px;
   padding: 0 0.5ch;
   border-radius: 0.2rem;
 }
