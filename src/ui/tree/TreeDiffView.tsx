@@ -117,6 +117,8 @@ export function TreeDiffView({ client, current, onSelect }: TreeDiffViewProps) {
         <div
           className="tree-scroll"
           ref={list.scrollRef}
+          tabIndex={0}
+          aria-label="Changes as a tree: arrow keys scroll, n / p jump between changes"
           onScroll={list.onScroll}
           data-testid="tree-scroll"
           style={{ '--content-height': `${list.naturalHeight}px` } as CSSProperties}

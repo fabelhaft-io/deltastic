@@ -5,6 +5,7 @@ import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
 import { formatNumber } from '../format.ts';
 import { ignorable, messageOf } from '../text/requests.ts';
+import { useColorScheme } from '../useColorScheme.ts';
 
 /** Row buckets requested: one per two pixels of height. */
 const BUCKETS = 80;
@@ -48,6 +49,8 @@ export function TableHeatmap({ client, columns }: TableHeatmapProps) {
   const height = heatmap ? heatmap.buckets * BUCKET_HEIGHT : 0;
   const rowsTotal = heatmap ? heatmap.buckets * heatmap.rowsPerBucket : 0;
 
+  // redraw with the other colours when the system switches light / dark
+  const scheme = useColorScheme();
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
@@ -85,7 +88,7 @@ export function TableHeatmap({ client, columns }: TableHeatmapProps) {
       }
       context.globalAlpha = 1;
     }
-  }, [heatmap, width, height, left, columnWidth]);
+  }, [heatmap, width, height, left, columnWidth, scheme]);
 
   if (error) {
     return <p className="error">{error}</p>;

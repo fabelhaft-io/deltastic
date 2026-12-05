@@ -3,11 +3,8 @@
 Compare two files in your browser - **text, CSV, JSON, JSON5, XML and Excel** - and see what actually changed:
 not just which lines differ, but which keys, elements and cells.
 
-> **Status: early development.** Text diffs work (side by side / unified, word diff, files up to 150 MB), JSON,
-> JSON5, XML and CSV can be reformatted before comparing, JSON, JSON5 and XML are compared by structure (tree,
-> change list, change patterns, export as JSON, CSV or - for JSON - JSON Patch), and CSV / TSV and Excel files are
-> compared as tables (rows matched by key, changed cells, one tab per sheet, patterns per column, a heatmap). This
-> README describes what the tool is meant to become; features marked as planned don't exist yet.
+> **Status: before the first release (0.1.0).** Everything below works; the hosted version and the Docker image
+> come with the release.
 
 ## Why
 
@@ -29,19 +26,21 @@ your files, not even on the hosted version: it is the same static build you can 
 Content Security Policy that forbids network requests (`connect-src 'none'`), so this can be verified in the
 browser's developer tools instead of taken on trust. There is no tracking and no analytics.
 
-## Formats (planned)
+## Formats
 
-| Format              | Compared as                          | Options                                                                  |
-| ------------------- | ------------------------------------ | ------------------------------------------------------------------------ |
-| Text (any file)     | lines, with word-level highlights    | ignore whitespace, case, line endings                                    |
-| JSON                | tree (key order never matters)       | ignore paths, match arrays by position / as a set / by a key field       |
-| JSON5               | tree, same as JSON                   | same as JSON; comments and formatting are not compared                   |
-| XML                 | tree of elements and attributes      | ignore paths, whitespace, namespaces, match repeated elements by a key   |
-| CSV / TSV           | table                                | delimiter, header row, key column(s) to match rows                       |
-| Excel (`.xlsx`)     | one table per sheet                  | header row, key column(s) to match rows, compare values or formulas      |
+| Format          | Compared as                       | Options                                                                                 |
+| --------------- | --------------------------------- | --------------------------------------------------------------------------------------- |
+| Text (any file) | lines, with word-level highlights | ignore whitespace, case, line endings                                                   |
+| JSON            | tree (key order never matters)    | ignore paths, key case, empty = missing; arrays by position, as a set or by a key field |
+| JSON5           | tree, same as JSON                | same as JSON; comments and formatting are not compared                                  |
+| XML             | tree of elements and attributes   | ignore paths, keep or strip namespaces, match repeated elements by a key                |
+| CSV / TSV       | table                             | header row, key column(s) to match rows, ignore columns, case, spaces                   |
+| Excel (`.xlsx`) | one table per sheet               | the same as CSV; compare values or formulas                                             |
 
 - JSON and JSON5 can be compared with each other (both become the same tree).
-- Every file can also be compared as plain text - with **Reformat** (below).
+- If rows or array elements were inserted or re-sorted, deltastic notices a column or field that identifies them
+  and offers to match by it ("Match rows by sku").
+- Every file can also be compared as plain text - with **Reformat** (below); Excel sheets as tab-separated text.
 
 ## Reformat: readable text diffs for minified files
 
@@ -51,19 +50,52 @@ deltastic can **reformat both files with identical settings** before comparing t
 line, and files that only differ in formatting show no differences at all. Works for JSON, JSON5, XML and CSV;
 minified files are detected automatically.
 
-## Views (planned)
+## Views
 
-- **Side by side** - both files next to each other, changes highlighted
+- **Side by side / unified** - both files next to each other, changed words highlighted, unchanged lines folded,
+  search, an overview ruler
 - **Tree** - the merged structure, collapsed to what changed
-- **Table** - for CSV and Excel sheets: rows matched by key, changed cells highlighted, added / removed rows marked
-- **Change list** - one line per change (path, old value, new value), exportable as JSON, CSV or JSON Patch
-  (RFC 6902)
+- **Table** - for CSV and Excel sheets: rows matched by key, changed cells highlighted, added / removed rows and
+  columns marked, a heatmap of where the changes are, one tab per sheet
+- **Patterns** - changes grouped by path or column, with what they have in common: "all +5.0 %",
+  `"toys" → "games"`
+- **Change list** - one line per change (path or row and column, old value, new value), exportable as JSON, CSV or
+  - for JSON - JSON Patch (RFC 6902)
+
+![Two JSON files compared by structure: the change patterns "all +5.0 %" and "toys" to "games", the tree of changes and the change list](docs/screenshots/tree.png)
+
+![Two CSV files with re-sorted rows matched by the sku column: two changed cells, one added and one removed row](docs/screenshots/table.png)
+
+![Two text files side by side with the changed words highlighted](docs/screenshots/text.png)
+
+## Limits
+
+Everything runs on your machine, so the limit is your browser's memory. The limits per file are measured
+(`npm run bench:*`) for a desktop browser:
+
+| Compared              | Warning above | Up to                                     | Larger files                    |
+| --------------------- | ------------- | ----------------------------------------- | ------------------------------- |
+| as text               | 25 MB         | 150 MB                                    | compared byte by byte           |
+| JSON / XML as a tree  | 25 MB         | 60 MB                                     | compared as text, with a note   |
+| CSV / TSV as a table  | 25 MB         | 100 MB                                    | compared as text, with a note   |
+| Excel                 | 10 MB         | 50 MB, and 500 MB unpacked for both files | compared byte by byte           |
+
+Excel files are compressed: what counts is how large their sheets are unpacked (about 800,000 rows of six columns
+in all).
+
+## Keyboard and accessibility
+
+- `n` / `p` jump to the next / previous change in every view; in the text view the arrow keys, Page Up / Down,
+  Home / End move a cursor, Enter opens a folded block or the full line, `/` or Ctrl+F searches.
+- Changes are never shown by colour alone: every kind has a symbol (`+ − ~ ↕`), and the colours (blue / orange)
+  are safe for colour-blind people. Light and dark mode follow your system.
+- The pages are checked against WCAG 2.1 AA with axe in the browser tests.
 
 ## Getting started
 
 ### Hosted
 
-Coming soon.
+With the first release at <https://fabelhaft-io.github.io/deltastic/> - the same static build as below.
 
 ### Locally
 
@@ -78,11 +110,22 @@ npm run dev
 
 Then open the URL printed in the terminal.
 
-### Docker (planned)
+### Docker
+
+An unprivileged nginx serving the build on port 8080. From the first release on:
 
 ```bash
 docker run --rm -p 8080:8080 ghcr.io/fabelhaft-io/deltastic
 ```
+
+Until then, or for your own changes, build the image yourself:
+
+```bash
+docker build -t deltastic .
+docker run --rm -p 8080:8080 deltastic
+```
+
+Then open <http://localhost:8080/>.
 
 ## Contributing
 
@@ -91,7 +134,8 @@ npm test                          # unit tests
 npm run lint && npm run typecheck
 npm run build                     # production build into dist/
 npx playwright install chromium   # once
-npm run test:e2e                  # browser tests against the build, incl. the "no network requests" checks
+npm run test:e2e                  # browser tests against the build: "no network requests", accessibility, ...
+npm run screenshots               # the README screenshots, from synthetic data (after npm run build)
 ```
 
 Issues and pull requests are welcome. Architecture, conventions and design decisions are described in

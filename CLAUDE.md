@@ -44,7 +44,8 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
    deltastic itself is **Apache-2.0** (`LICENSE`, `NOTICE`; `"license": "Apache-2.0"` in `package.json`). The
    build ships the license texts of all bundled dependencies: `scripts/third-party-licenses.mjs` writes
    `dist/THIRD-PARTY-LICENSES.txt` (plus `LICENSE.txt` / `NOTICE.txt`), linked from the Licenses page (`#/licenses`),
-   and **fails the build** on a non-dev dependency whose license isn't in its allow-list.
+   and **fails the build** on a non-dev dependency whose license isn't in its allow-list. Dev-only tools that never
+   ship may have another OSI license: `axe-core` (MPL-2.0, unmodified) runs the accessibility checks in `e2e/`.
 6. **Synthetic test data only.** Fixtures are hand-written or generated; never commit real customer, company or
    personal data.
 
@@ -97,12 +98,17 @@ npm run preview        # serve dist/ on http://localhost:4173
 npm test               # vitest (unit tests)
 npm run test:e2e       # playwright against the build - run `npm run build` first,
                        #   and once `npx playwright install chromium`
+npm run screenshots    # the README images in docs/screenshots/ (e2e/readme.shot.ts, synthetic data; build first)
 npm run typecheck
 npm run lint           # eslint + prettier --check
 npm run format         # prettier --write
 npm run licenses:check # license allow-list check without building
 npm run bench          # text diff: generated files of 1-150 MiB, time and retained memory (npm run bench -- 50)
 npm run bench:reformat # Reformat: minified JSON / XML (pretty, canonical), CSV (each layout); -- 100 for 100 MiB
+npm run bench:tree     # structural diff of JSON / XML records
+npm run bench:table    # table diff of CSV records (by position, by key)
+npm run bench:xlsx     # Excel: read + diff of two workbooks (-- 100 400 for 100k and 400k rows)
+docker build -t deltastic . && docker run --rm -p 8080:8080 deltastic   # the self-hosting image (podman works too)
 ```
 
 Before pushing: `npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` - the same
@@ -148,7 +154,10 @@ src/
     table/              # table result: TableResult (sheet tabs, summary, key suggestion, exports), TableDiffView
                         #   (grid windowed in both directions), TableHeatmap, TableChangesList; patterns reuse
                         #   TreePatterns
-e2e/                    # Playwright tests against the production build (privacy / CSP, end to end)
+e2e/                    # Playwright tests against the production build (privacy / CSP, accessibility, end to
+                        #   end); readme.shot.ts makes the README screenshots (npm run screenshots)
+docker/                 # nginx config of the Docker image (Dockerfile in the root)
+docs/screenshots/       # README images, generated
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
@@ -378,6 +387,22 @@ Rules:
 - Canvas rendering for anything with many elements (no SVG / DOM node per change).
 - **Colour-blind safe** palette (blue / orange, not green / red) and the kind of change is always also shown as a
   symbol (`+ - ~ ↕`), never by colour alone.
+
+### Accessibility
+
+- **Checked by axe** (`e2e/accessibility.spec.ts`, WCAG 2.1 A / AA): the start page, every kind of result (text,
+  tree, table, Excel with tabs) and the licenses page, in light and dark mode. A new view or state gets a case
+  there. Text colours keep 4.5:1 on every background they appear on (the orange is `#a35200` in light mode for
+  that reason).
+- **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
+  view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
+  the keys; the text view has its own cursor (see "Streaming view"); sheet tabs follow the ARIA tabs pattern (one
+  tab stop, arrow keys / Home / End).
+- **Roles**: the table grid is a `role="table"` (not `grid`: it has no cell-by-cell keyboard model) with
+  `aria-rowcount` / `aria-rowindex` / `aria-colindex`, since only a window of rows and columns is in the DOM;
+  clickable cells hold a button inside the `cell`.
+- **Dark mode** follows `prefers-color-scheme` (CSS variables); canvases read their colours when they draw and
+  redraw when the scheme changes (`useColorScheme`).
 - Not planned: force-directed graphs, Venn diagrams, sunbursts, 3D.
 
 ## Limits & performance
@@ -555,8 +580,15 @@ type WorkerMessage =                                  // worker -> UI; every req
   is the deployed one. On `main` the same `dist/` is deployed to GitHub Pages - **opt-in**: only when the
   repository variable `DEPLOY_PAGES` is `true` (and Pages source is "GitHub Actions"). Nothing is published
   before the app is finished and reviewed.
-- A Docker image (unprivileged nginx serving `dist/` on port 8080) on `ghcr.io/fabelhaft-io/deltastic`
-  for self-hosting.
+- A **Docker image** for self-hosting (`Dockerfile`, `docker/`): the app built in a `node:24-alpine` stage (on the
+  build platform - the output is the same static files for every image platform), served by
+  `nginxinc/nginx-unprivileged` on port 8080 with base path `/`. nginx adds the headers a `<meta>` CSP can't
+  express (`frame-ancestors 'none'`, `nosniff`, `no-referrer`, COOP, Permissions-Policy; `docker/headers.conf`,
+  included in every location because nginx doesn't inherit `add_header`), caches `/assets/` for good and
+  revalidates the rest. `.github/workflows/docker.yml` builds the image on every push / PR and runs **the whole
+  e2e suite against the container** (`DELTASTIC_E2E_SERVER=external` makes Playwright use what already serves port
+  4173). It **publishes** to `ghcr.io/fabelhaft-io/deltastic` (amd64 + arm64; tags `X.Y.Z`, `X.Y`, `latest` for
+  non-pre-releases) **only for a `v*` tag** - nothing is published before a release is tagged.
 - Both serve the identical build - see principle 2.
 
 ## Not now (roadmap)

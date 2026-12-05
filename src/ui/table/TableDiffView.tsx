@@ -141,12 +141,12 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
   const currentRow = located && located.number === current ? located.row : null;
 
   const header = (
-    <div className="table-row table-head" role="row">
-      <span className="table-gutter" role="columnheader">
+    <div className="table-row table-head" role="row" aria-rowindex={1}>
+      <span className="table-gutter" role="columnheader" aria-colindex={1}>
         row
       </span>
       <span className="table-cells" style={{ transform: `translateX(${cellsOffset}px)` }}>
-        {fetched.map((index) => {
+        {fetched.map((index, i) => {
           const column = columns[index] as TableColumnInfo;
           const change = column.change;
           const sign = column.state === 'added' ? SIGNS.added : column.state === 'removed' ? SIGNS.removed : '';
@@ -156,16 +156,26 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
           const className = `table-cell${column.state === 'same' ? '' : ` ${column.state}`}${
             column.ignored ? ' ignored' : ''
           }${currentColumn === index && currentRow === -1 ? ' current' : ''}`;
-          return change === null ? (
-            <span key={index} className={className} role="columnheader" title={title}>
-              {column.key && <span className="key-mark">key </span>}
-              {column.name}
-              {column.changed > 0 && <span className="column-count"> ~{formatNumber(column.changed)}</span>}
+          return (
+            <span
+              key={index}
+              className={className}
+              role="columnheader"
+              aria-colindex={windowStart + i + 2}
+              title={title}
+            >
+              {change === null ? (
+                <>
+                  {column.key && <span className="key-mark">key </span>}
+                  {column.name}
+                  {column.changed > 0 && <span className="column-count"> ~{formatNumber(column.changed)}</span>}
+                </>
+              ) : (
+                <button type="button" className="cell-button" onClick={() => onSelect(change)}>
+                  {sign} {column.name}
+                </button>
+              )}
             </span>
-          ) : (
-            <button key={index} type="button" className={className} title={title} onClick={() => onSelect(change)}>
-              {sign} {column.name}
-            </button>
           );
         })}
       </span>
@@ -176,14 +186,16 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
   for (let i = list.first; i < Math.min(total, list.first + list.visibleRows); i++) {
     const row = cache.get(i);
     if (!row) {
-      rows.push(<div key={i} className="table-row placeholder" />);
+      rows.push(<div key={i} className="table-row placeholder" role="row" aria-rowindex={i + 2} />);
     } else if (row.kind === 'fold') {
       const fold = row.fold;
       rows.push(
-        <div key={i} className="table-row fold">
-          <button type="button" className="link" onClick={() => setExpanded((open) => [...open, fold])}>
-            … {formatNumber(row.count)} unchanged {row.count === 1 ? 'row' : 'rows'}
-          </button>
+        <div key={i} className="table-row fold" role="row" aria-rowindex={i + 2}>
+          <span role="cell">
+            <button type="button" className="link" onClick={() => setExpanded((open) => [...open, fold])}>
+              … {formatNumber(row.count)} unchanged {row.count === 1 ? 'row' : 'rows'}
+            </button>
+          </span>
         </div>,
       );
     } else {
@@ -191,7 +203,9 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
         <GridRow
           key={i}
           row={row}
+          index={i + 2}
           columns={fetched}
+          firstColumn={windowStart + 2}
           offset={cellsOffset}
           current={currentRow === i ? currentColumn : null}
           onSelect={onSelect}
@@ -217,12 +231,15 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
         </label>
       </div>
       {error && <p className="error">{error}</p>}
-      <div className="table-frame" role="grid" aria-rowcount={total}>
-        {header}
-        <div className="tree-body">
+      <div className="table-frame tree-body">
+        <div className="table-grid" role="table" aria-rowcount={total + 1} aria-colcount={shown.length + 1}>
+          {header}
           <div
             className="table-scroll"
             ref={list.scrollRef}
+            role="rowgroup"
+            tabIndex={0}
+            aria-label="Rows: arrow keys scroll, n / p jump between changes"
             onScroll={onScroll}
             data-testid="table-scroll"
             style={{ '--content-height': `${list.naturalHeight}px` } as CSSProperties}
@@ -232,7 +249,9 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
             </div>
             <div style={{ height: list.spacerHeight, width: totalWidth }} />
           </div>
-          {layout && list.viewportHeight > 0 && (
+        </div>
+        {layout && list.viewportHeight > 0 && (
+          <div className="table-ruler">
             <Ruler
               load={(buckets) =>
                 client.request('tableRuler', { layoutId: layout.layoutId, buckets }, { key: 'tableRuler' })
@@ -243,8 +262,8 @@ export function TableDiffView({ client, columns, current, onSelect }: TableDiffV
               visibleRows={list.fullRows}
               onJump={(row) => scrollToRow(row, 'third')}
             />
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -259,13 +278,19 @@ const ROW_CLASS: Record<number, string> = {
 
 function GridRow({
   row,
+  index,
   columns,
+  firstColumn,
   offset,
   current,
   onSelect,
 }: {
   row: TableRow & { kind: 'row' };
+  /** aria-rowindex: 1-based, the header is 1 */
+  index: number;
   columns: number[];
+  /** aria-colindex of the first cell */
+  firstColumn: number;
   offset: number;
   /** the merged column of the current change in this row (-1: the whole row), or null */
   current: number | null;
@@ -279,17 +304,18 @@ function GridRow({
     <div
       className={`table-row${ROW_CLASS[row.state] ?? ''}${current === -1 ? ' current' : ''}`}
       role="row"
+      aria-rowindex={index}
       aria-current={current === -1 ? 'true' : undefined}
     >
-      {change !== null && row.changedColumns.length === 0 ? (
-        <button type="button" className="table-gutter link" title={title} onClick={() => onSelect(change)}>
-          {sign} {number}
-        </button>
-      ) : (
-        <span className="table-gutter" title={title}>
-          {number}
-        </span>
-      )}
+      <span className="table-gutter" role="rowheader" aria-colindex={1} title={title}>
+        {change !== null && row.changedColumns.length === 0 ? (
+          <button type="button" className="link" onClick={() => onSelect(change)}>
+            {sign} {number}
+          </button>
+        ) : (
+          number
+        )}
+      </span>
       <span className="table-cells" style={{ transform: `translateX(${offset}px)` }}>
         {row.cells.map((cell, i) => {
           const column = columns[i] as number;
@@ -298,6 +324,7 @@ function GridRow({
             <GridCell
               key={column}
               cell={cell}
+              index={firstColumn + i}
               current={current === column}
               onSelect={at >= 0 && change !== null ? () => onSelect(change + at) : null}
             />
@@ -308,27 +335,40 @@ function GridRow({
   );
 }
 
-function GridCell({ cell, current, onSelect }: { cell: TableCell; current: boolean; onSelect: (() => void) | null }) {
+function GridCell({
+  cell,
+  index,
+  current,
+  onSelect,
+}: {
+  cell: TableCell;
+  /** aria-colindex */
+  index: number;
+  current: boolean;
+  onSelect: (() => void) | null;
+}) {
   const className = `table-cell${CELL_CLASS[cell.state] ?? ''}${current ? ' current' : ''}`;
   if (cell.state === CELL.CHANGED) {
     return (
-      <button
-        type="button"
+      <span
         className={className}
+        role="cell"
+        aria-colindex={index}
         title={`${cell.old ?? ''} → ${cell.value}`}
         aria-current={current ? 'true' : undefined}
-        onClick={onSelect ?? undefined}
       >
-        <span className="old">{cell.old}</span>
-        <span className="arrow" aria-label="changed to">
-          →
-        </span>
-        <span className="new">{cell.value}</span>
-      </button>
+        <button type="button" className="cell-button" onClick={onSelect ?? undefined}>
+          <span className="old">{cell.old}</span>
+          <span className="arrow" aria-label="changed to">
+            →
+          </span>
+          <span className="new">{cell.value}</span>
+        </button>
+      </span>
     );
   }
   return (
-    <span className={className} title={cell.value} role="gridcell">
+    <span className={className} role="cell" aria-colindex={index} title={cell.value}>
       {cell.value}
     </span>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PatternGroup } from '../../core/analyze/patterns.ts';
 import type { SheetInfo, TableSideInfo, TableSummary } from '../../core/diff/table/compare.ts';
 import type { TableExportFormat } from '../../core/diff/table/export.ts';
@@ -13,6 +13,7 @@ import { TreePatterns } from '../tree/TreePatterns.tsx';
 import { TableChangesList } from './TableChangesList.tsx';
 import { TableDiffView } from './TableDiffView.tsx';
 import { TableHeatmap } from './TableHeatmap.tsx';
+import { useChangeKeys } from '../useChangeKeys.ts';
 
 interface TableResultProps {
   client: WorkerClient<DeltasticRequests>;
@@ -73,25 +74,34 @@ export function TableResult({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const tabs = summary.sheets && (
-    <>
-      <SheetTabs sheets={summary.sheets} current={summary.sheet} onSelect={select} />
-      {error && <p className="error">{error}</p>}
-    </>
+  const sheet = (
+    <TableSheetResult key={summary.sheet} client={client} summary={summary} names={names} onMatchByKey={onMatchByKey} />
   );
+  // the tabs stay mounted while the sheet below them is replaced, so they keep the keyboard focus
   return (
-    <TableSheetResult
-      key={summary.sheet}
-      client={client}
-      summary={summary}
-      names={names}
-      onMatchByKey={onMatchByKey}
-      tabs={tabs}
-    />
+    <section className="text-result tree-result table-result" aria-label="Result">
+      {summary.sheets ? (
+        <>
+          <SheetTabs sheets={summary.sheets} current={summary.sheet} onSelect={select} />
+          {error && <p className="error">{error}</p>}
+          <div role="tabpanel" id={SHEET_PANEL} aria-labelledby={sheetTabId(summary.sheet)}>
+            {sheet}
+          </div>
+        </>
+      ) : (
+        sheet
+      )}
+    </section>
   );
 }
 
-/** One tab per sheet, with its number of changes; sheets only in one workbook say so. */
+const SHEET_PANEL = 'sheet-panel';
+const sheetTabId = (index: number) => `sheet-tab-${index}`;
+
+/**
+ * One tab per sheet, with its number of changes; sheets only in one workbook say so. Keyboard as in the ARIA tabs
+ * pattern: one tab stop, arrow keys / Home / End switch the sheet.
+ */
 function SheetTabs({
   sheets,
   current,
@@ -101,17 +111,47 @@ function SheetTabs({
   current: number;
   onSelect: (index: number) => void;
 }) {
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const focused = buttons.current.findIndex((button) => button === document.activeElement);
+    const from = focused >= 0 ? focused : current;
+    const last = sheets.length - 1;
+    const to =
+      event.key === 'ArrowRight'
+        ? (from + 1) % sheets.length
+        : event.key === 'ArrowLeft'
+          ? (from + last) % sheets.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : null;
+    if (to === null) {
+      return;
+    }
+    event.preventDefault();
+    buttons.current[to]?.focus();
+    if (to !== current) {
+      onSelect(to);
+    }
+  };
   return (
-    <div className="sheet-tabs" role="tablist" aria-label="Sheets" data-testid="sheet-tabs">
+    <div className="sheet-tabs" role="tablist" aria-label="Sheets" data-testid="sheet-tabs" onKeyDown={onKeyDown}>
       {sheets.map((sheet, index) => {
         const where = sheet.a === null ? ' (only in B)' : sheet.b === null ? ' (only in A)' : '';
         const renamed = sheet.a !== null && sheet.b !== null && sheet.a !== sheet.b ? `${sheet.a} → ` : '';
         return (
           <button
             key={index}
+            ref={(button) => {
+              buttons.current[index] = button;
+            }}
+            id={sheetTabId(index)}
             type="button"
             role="tab"
             aria-selected={index === current}
+            aria-controls={SHEET_PANEL}
+            tabIndex={index === current ? 0 : -1}
             className={sheet.changes > 0 ? 'changed' : 'same'}
             onClick={() => index !== current && onSelect(index)}
           >
@@ -130,12 +170,10 @@ interface TableSheetResultProps {
   summary: TableSummary;
   names: { a: string; b: string };
   onMatchByKey: (column: string) => void;
-  /** shown above the summary */
-  tabs: ReactNode;
 }
 
 /** A table comparison: summary, the patterns per column, the heatmap, the grid and the change list - linked. */
-function TableSheetResult({ client, summary, names, onMatchByKey, tabs }: TableSheetResultProps) {
+function TableSheetResult({ client, summary, names, onMatchByKey }: TableSheetResultProps) {
   const [current, setCurrent] = useState<number | null>(null);
   const [columns, setColumns] = useState<TableColumnInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -177,11 +215,11 @@ function TableSheetResult({ client, summary, names, onMatchByKey, tabs }: TableS
       }
       return Math.min(changes, Math.max(1, at + direction));
     });
+  useChangeKeys(step);
 
   const { suggestion } = summary;
   return (
-    <section className="text-result tree-result table-result" aria-label="Result">
-      {tabs}
+    <>
       <div className="summary" data-testid="summary">
         <p className="stats">
           {changes === 0 ? (
@@ -290,7 +328,7 @@ function TableSheetResult({ client, summary, names, onMatchByKey, tabs }: TableS
           />
         </>
       )}
-    </section>
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RULER } from '../../core/diff/text/layout.ts';
 import { RequestError } from '../../worker/client.ts';
+import { useColorScheme } from '../useColorScheme.ts';
 
 interface RulerProps {
   /** the marks of the current layout, one flag byte (see `RULER`) per bucket */
@@ -40,6 +41,8 @@ export function Ruler({ load, layout, height, first, visibleRows, onJump }: Rule
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout.layoutId, buckets]);
 
+  // redraw with the other colours when the system switches light / dark
+  const scheme = useColorScheme();
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
@@ -53,7 +56,7 @@ export function Ruler({ load, layout, height, first, visibleRows, onJump }: Rule
     context.clearRect(0, 0, WIDTH, height);
 
     const css = getComputedStyle(canvas);
-    const colorA = css.getPropertyValue('--changed-a').trim() || '#b35900';
+    const colorA = css.getPropertyValue('--changed-a').trim() || '#a35200';
     const colorB = css.getPropertyValue('--changed-b').trim() || '#1f5fa8';
     const colorWindow = css.getPropertyValue('--ruler-window').trim() || 'rgba(127,127,127,0.25)';
 
@@ -82,7 +85,7 @@ export function Ruler({ load, layout, height, first, visibleRows, onJump }: Rule
         }
       });
     }
-  }, [marks, layout, height, first, visibleRows]);
+  }, [marks, layout, height, first, visibleRows, scheme]);
 
   return (
     <canvas

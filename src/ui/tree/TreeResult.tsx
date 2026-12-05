@@ -12,6 +12,7 @@ import { TreeChangesList } from './TreeChangesList.tsx';
 import { SIGNS } from './kinds.ts';
 import { TreeDiffView } from './TreeDiffView.tsx';
 import { TreePatterns } from './TreePatterns.tsx';
+import { useChangeKeys } from '../useChangeKeys.ts';
 
 interface TreeResultProps {
   client: WorkerClient<DeltasticRequests>;
@@ -52,6 +53,7 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
       }
       return Math.min(changes, Math.max(1, at + direction));
     });
+  useChangeKeys(step);
 
   return (
     <section className="text-result tree-result" aria-label="Result">

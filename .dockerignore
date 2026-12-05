@@ -1,0 +1,15 @@
+# only what the build needs goes into the build context
+.git
+.github
+.idea
+.junie
+node_modules
+dist
+test-results
+playwright-report
+bench/out
+*.tsbuildinfo
+PLAN.md
+coverage
+.env
+.env.*
