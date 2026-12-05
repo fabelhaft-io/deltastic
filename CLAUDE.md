@@ -845,9 +845,11 @@ type WorkerMessage =                                  // worker -> UI; every req
 
 ## Not now (roadmap)
 
-- More than two versions (history of one record over time) and database sources such as SQL Server temporal
-  tables. These need a server and must not go into this browser app (principle 1): if they come, they come as a
-  separate, optional component that reuses `core/`.
+- More than two versions (history of one record over time): that is the sibling project **overthyme**
+  (`fabelhaft-io/overthyme`), which follows one record through many files, also browser-only - not a feature of
+  this app. It may copy code from `core/` (see its `CLAUDE.md`, "Code from deltastic").
+- Database sources such as SQL Server temporal tables: they need a server and must not go into this browser app
+  (principle 1).
 - A CLI on top of `core/` (diff in CI, output as JSON).
 
 ## Naming
