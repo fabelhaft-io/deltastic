@@ -20,12 +20,13 @@ export async function compareBytes(
   b: Blob,
   ctx: TaskContext,
   chunkSize: number = DEFAULT_CHUNK_SIZE,
+  phase = 'read',
 ): Promise<BytesComparison> {
   const sizeA = a.size;
   const sizeB = b.size;
   const common = Math.min(sizeA, sizeB);
 
-  ctx.progress('read', 0, common);
+  ctx.progress(phase, 0, common);
   for (let offset = 0; offset < common; offset += chunkSize) {
     const end = Math.min(offset + chunkSize, common);
     const [bufferA, bufferB] = await Promise.all([
@@ -39,7 +40,7 @@ export async function compareBytes(
         return { sizeA, sizeB, identical: false, firstDifferenceAt: offset + i };
       }
     }
-    ctx.progress('read', end, common);
+    ctx.progress(phase, end, common);
     await ctx.checkpoint();
   }
 
@@ -47,4 +48,15 @@ export async function compareBytes(
     return { sizeA, sizeB, identical: false, firstDifferenceAt: common };
   }
   return { sizeA, sizeB, identical: true, firstDifferenceAt: null };
+}
+
+/**
+ * Whether two files are the same byte for byte: files of different sizes never are (nothing is read), others are
+ * read up to their first difference.
+ */
+export async function sameBytes(a: Blob, b: Blob, ctx: TaskContext): Promise<boolean> {
+  if (a.size !== b.size) {
+    return false;
+  }
+  return (await compareBytes(a, b, ctx, DEFAULT_CHUNK_SIZE, 'bytes')).identical;
 }

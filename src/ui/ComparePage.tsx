@@ -212,6 +212,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
           reformat={state.result.reformat}
           structureError={state.result.structureError}
           names={state.names}
+          identicalBytes={state.result.identicalBytes}
         />
       )}
       {state.status === 'done' && state.result.kind === 'tree' && (
@@ -220,6 +221,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
           client={state.client}
           summary={state.result.summary}
           names={state.names}
+          identicalBytes={state.result.identicalBytes}
           onMatchByKey={({ path, key }) => changeSettings(withArrayRule(settings, { path, mode: 'key', key }))}
         />
       )}
@@ -229,6 +231,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
           client={state.client}
           summary={state.result.summary}
           names={state.names}
+          identicalBytes={state.result.identicalBytes}
           onMatchByKey={(column) => changeSettings(withKeyColumns(settings, [column]))}
           preferredSheet={sheet}
           onSheet={setSheet}
@@ -293,6 +296,7 @@ const PHASES: Record<string, string> = {
   compare: 'Comparing',
   index: 'Indexing lines',
   diff: 'Comparing',
+  bytes: 'Comparing the bytes',
 };
 
 function Running({ progress }: { progress: Progress | null }) {

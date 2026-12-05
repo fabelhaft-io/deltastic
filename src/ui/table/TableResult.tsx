@@ -1,3 +1,4 @@
+import { BytesCheck } from '../BytesCheck.tsx';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { PatternGroup } from '../../core/analyze/patterns.ts';
 import type { SheetInfo, TableSideInfo, TableSummary } from '../../core/diff/table/compare.ts';
@@ -21,6 +22,8 @@ interface TableResultProps {
   client: WorkerClient<DeltasticRequests>;
   summary: TableSummary;
   names: { a: string; b: string };
+  /** whether the files are the same byte for byte */
+  identicalBytes: boolean;
   /** matches the rows by this column and compares again */
   onMatchByKey: (column: string) => void;
   /** Excel: the sheet to show first if the workbooks have it (the one shown before comparing again) */
@@ -36,6 +39,7 @@ export function TableResult({
   client,
   summary: first,
   names,
+  identicalBytes,
   onMatchByKey,
   preferredSheet,
   onSheet,
@@ -77,7 +81,14 @@ export function TableResult({
   }, []);
 
   const sheet = (
-    <TableSheetResult key={summary.sheet} client={client} summary={summary} names={names} onMatchByKey={onMatchByKey} />
+    <TableSheetResult
+      key={summary.sheet}
+      client={client}
+      summary={summary}
+      names={names}
+      identicalBytes={identicalBytes}
+      onMatchByKey={onMatchByKey}
+    />
   );
   // the tabs stay mounted while the sheet below them is replaced, so they keep the keyboard focus
   return (
@@ -160,11 +171,13 @@ interface TableSheetResultProps {
   client: WorkerClient<DeltasticRequests>;
   summary: TableSummary;
   names: { a: string; b: string };
+  /** whether the files are the same byte for byte */
+  identicalBytes: boolean;
   onMatchByKey: (column: string) => void;
 }
 
 /** A table comparison: summary, the patterns per column, the heatmap, the grid and the change list - linked. */
-function TableSheetResult({ client, summary, names, onMatchByKey }: TableSheetResultProps) {
+function TableSheetResult({ client, summary, names, identicalBytes, onMatchByKey }: TableSheetResultProps) {
   const [current, setCurrent] = useState<number | null>(null);
   const [columns, setColumns] = useState<TableColumnInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -264,6 +277,7 @@ function TableSheetResult({ client, summary, names, onMatchByKey }: TableSheetRe
           <Side label="A" name={names.a} info={summary.a} />
           <Side label="B" name={names.b} info={summary.b} />
         </dl>
+        <BytesCheck identical={identicalBytes} />
         <p className="reformat-notice hint">{tableHint(summary)}</p>
         {suggestion && (
           <div className="reformat-notice" role="note" data-testid="key-suggestion">

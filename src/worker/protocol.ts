@@ -33,7 +33,8 @@ export interface RequestSpec {
   result: unknown;
 }
 
-export type CompareResult =
+/** How two files were compared. */
+export type Compared =
   /** `structureError`: the files are JSON but one has a syntax error, so they were compared as text */
   | { kind: 'text'; summary: TextSummary; reformat: ReformatInfo; structureError: string | null }
   /** JSON / JSON5 / XML compared by structure */
@@ -45,6 +46,12 @@ export type CompareResult =
    * says more than `reason` (e.g. a workbook that can't be read)
    */
   | { kind: 'bytes'; reason: 'binary' | 'too-large'; bytes: BytesComparison; problem: string | null };
+
+/**
+ * The result of `compare`; `identicalBytes`: whether the files are the same byte for byte - shown with every
+ * result as a check, since options and Reformat can hide differences
+ */
+export type CompareResult = Compared & { identicalBytes: boolean };
 
 export interface LayoutInfo {
   layoutId: number;

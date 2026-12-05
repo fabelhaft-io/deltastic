@@ -17,7 +17,10 @@ XML** files are compared by structure by default (see "Structural diff"): a tree
 list, change patterns and exports (JSON, CSV, JSON Patch for JSON). **CSV / TSV and Excel (`.xlsx`)** are compared
 as tables by default (see "Table diff"): a windowed grid, a change list, patterns per column, a cell heatmap, one
 tab per sheet. Binary files and files above the hard limit fall back to a byte comparison
-(`core/diff/bytes.ts`). Follow the stack
+(`core/diff/bytes.ts`). Every other result also says below its A / B lines whether the files are the same byte
+for byte ("Bytes do match" / "Bytes do not match", `identicalBytes` of `compare`, `sameBytes`): a check, since
+options, Reformat and the structure can hide differences. Files of different sizes are not read for it; others up
+to their first difference. Follow the stack
 and layout below; if a decision here turns out to be wrong, change this file in the same commit. The order of
 work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
 

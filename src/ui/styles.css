@@ -738,6 +738,12 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   color: var(--fg);
 }
 
+.bytes-check {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .reformat-notice {
   margin: 0.75rem 0 0;
   border-left: 3px solid var(--accent);

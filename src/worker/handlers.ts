@@ -17,7 +17,7 @@ import { bothTables, compareTableFiles, type TableComparison } from '../core/dif
 import { exportTable } from '../core/diff/table/export.ts';
 import { MAX_COLUMNS_PER_REQUEST, TableView, type TableLayout } from '../core/diff/table/view.ts';
 import { compareWorkbookFiles } from '../core/diff/table/workbook.ts';
-import { compareBytes } from '../core/diff/bytes.ts';
+import { compareBytes, sameBytes } from '../core/diff/bytes.ts';
 import { MemoryLines } from '../core/formats/text/source.ts';
 import {
   compareIndexedFiles,
@@ -45,7 +45,7 @@ import { BudgetError } from '../core/model/budget.ts';
 import type { TaskContext } from '../core/model/task.ts';
 import { linesToBlob, readForComparison, type ReformatInfo } from '../core/reformat/prepare.ts';
 import type { Handlers } from './dispatcher.ts';
-import { StaleError, withTransfer, type CompareResult, type DeltasticRequests } from './protocol.ts';
+import { StaleError, withTransfer, type Compared, type DeltasticRequests } from './protocol.ts';
 
 /** Why files were compared as text instead of by structure, when the structural comparison ran out of budget. */
 function overBudget(error: BudgetError): string {
@@ -178,7 +178,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     tableSettings: StructureSettings['table'] | null,
     options: TextDiffOptions,
     ctx: TaskContext,
-  ): Promise<CompareResult> => {
+  ): Promise<Compared> => {
     const limit = LIMITS.xlsx.hardBytes;
     if (Math.max(a.size, b.size) > limit) {
       const problem = `Excel workbooks larger than ${limit / (1024 * 1024)} MiB are too large to compare in the browser, so they were compared byte by byte.`;
@@ -211,91 +211,101 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     }
   };
 
+  const compareFiles = async (
+    { a, b, names, options, reformat, structure }: DeltasticRequests['compare']['params'],
+    ctx: TaskContext,
+  ): Promise<Compared> => {
+    comparison = null;
+    layout = null;
+    changeList = null;
+    search = null;
+    searchId++;
+    tree = null;
+    patterns = null;
+    treeView = null;
+    treeLayout = null;
+    schema = null;
+    changePointers = null;
+    pathSelections = [];
+    pathIds.clear();
+    table = null;
+    sheets = null;
+    tableView = null;
+    tableLayout = null;
+    tablePatterns = null;
+    if (await bothWorkbooks(a, b, names)) {
+      return compareWorkbooks(a, b, structure.enabled ? structure.table : null, options, ctx);
+    }
+    if (a.size > LIMITS.text.hardBytes || b.size > LIMITS.text.hardBytes) {
+      return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx), problem: null };
+    }
+    let structureError: string | null = null;
+    const tooLarge = (limit: number) =>
+      `the files are larger than ${limit / (1024 * 1024)} MiB, too large to compare by structure in the browser`;
+    let formats = structure.enabled ? await treeFormats(a, b, names, reformat.format) : null;
+    if (formats && Math.max(a.size, b.size) > LIMITS.tree.hardBytes) {
+      formats = null;
+      structureError = tooLarge(LIMITS.tree.hardBytes);
+    }
+    let delimiters = structure.enabled && !formats ? await bothTables(a, b, names, reformat.format) : null;
+    if (delimiters && Math.max(a.size, b.size) > LIMITS.table.hardBytes) {
+      delimiters = null;
+      structureError = tooLarge(LIMITS.table.hardBytes);
+    }
+    if (delimiters) {
+      try {
+        table = await compareTableFiles(a, b, delimiters, structure.table, ctx);
+        if (table) {
+          showTable(table);
+          return { kind: 'table', summary: table.summary };
+        }
+      } catch (error) {
+        if (!(error instanceof SideError)) {
+          throw error;
+        }
+        structureError = `${error.side} is not valid CSV (${error.error.message})`;
+      }
+    }
+    if (formats) {
+      try {
+        tree = await compareTreeFiles(a, b, formats, structure, ctx);
+        if (tree) {
+          treeView = new TreeView(tree.diff, tree.rootA, tree.rootB, tree.summary.style);
+          return { kind: 'tree', summary: tree.summary };
+        }
+      } catch (error) {
+        if (error instanceof BudgetError) {
+          structureError = overBudget(error);
+        } else if (error instanceof SideError) {
+          const format = FORMAT_NAMES[formats[error.side === 'A' ? 'a' : 'b']];
+          structureError = `${error.side} is not valid ${format} (${error.error.message})`;
+        } else {
+          throw error;
+        }
+      }
+    }
+    const prepared = await readForComparison(a, b, names, reformat, ctx);
+    if (prepared.kind === 'indexed') {
+      comparison = await compareIndexedFiles(a, b, options, ctx);
+      if (comparison) {
+        return { kind: 'text', summary: comparison.summary, reformat: prepared.reformat, structureError };
+      }
+    }
+    if (prepared.kind !== 'text') {
+      return { kind: 'bytes', reason: 'binary', bytes: await compareBytes(a, b, ctx), problem: null };
+    }
+    comparison = await compareTextFiles(prepared.a, prepared.b, options, ctx);
+    return { kind: 'text', summary: comparison.summary, reformat: prepared.reformat, structureError };
+  };
+
   return {
     compare: {
       priority: 'work',
-      async run({ a, b, names, options, reformat, structure }, ctx) {
-        comparison = null;
-        layout = null;
-        changeList = null;
-        search = null;
-        searchId++;
-        tree = null;
-        patterns = null;
-        treeView = null;
-        treeLayout = null;
-        schema = null;
-        changePointers = null;
-        pathSelections = [];
-        pathIds.clear();
-        table = null;
-        sheets = null;
-        tableView = null;
-        tableLayout = null;
-        tablePatterns = null;
-        if (await bothWorkbooks(a, b, names)) {
-          return compareWorkbooks(a, b, structure.enabled ? structure.table : null, options, ctx);
-        }
-        if (a.size > LIMITS.text.hardBytes || b.size > LIMITS.text.hardBytes) {
-          return { kind: 'bytes', reason: 'too-large', bytes: await compareBytes(a, b, ctx), problem: null };
-        }
-        let structureError: string | null = null;
-        const tooLarge = (limit: number) =>
-          `the files are larger than ${limit / (1024 * 1024)} MiB, too large to compare by structure in the browser`;
-        let formats = structure.enabled ? await treeFormats(a, b, names, reformat.format) : null;
-        if (formats && Math.max(a.size, b.size) > LIMITS.tree.hardBytes) {
-          formats = null;
-          structureError = tooLarge(LIMITS.tree.hardBytes);
-        }
-        let delimiters = structure.enabled && !formats ? await bothTables(a, b, names, reformat.format) : null;
-        if (delimiters && Math.max(a.size, b.size) > LIMITS.table.hardBytes) {
-          delimiters = null;
-          structureError = tooLarge(LIMITS.table.hardBytes);
-        }
-        if (delimiters) {
-          try {
-            table = await compareTableFiles(a, b, delimiters, structure.table, ctx);
-            if (table) {
-              showTable(table);
-              return { kind: 'table', summary: table.summary };
-            }
-          } catch (error) {
-            if (!(error instanceof SideError)) {
-              throw error;
-            }
-            structureError = `${error.side} is not valid CSV (${error.error.message})`;
-          }
-        }
-        if (formats) {
-          try {
-            tree = await compareTreeFiles(a, b, formats, structure, ctx);
-            if (tree) {
-              treeView = new TreeView(tree.diff, tree.rootA, tree.rootB, tree.summary.style);
-              return { kind: 'tree', summary: tree.summary };
-            }
-          } catch (error) {
-            if (error instanceof BudgetError) {
-              structureError = overBudget(error);
-            } else if (error instanceof SideError) {
-              const format = FORMAT_NAMES[formats[error.side === 'A' ? 'a' : 'b']];
-              structureError = `${error.side} is not valid ${format} (${error.error.message})`;
-            } else {
-              throw error;
-            }
-          }
-        }
-        const prepared = await readForComparison(a, b, names, reformat, ctx);
-        if (prepared.kind === 'indexed') {
-          comparison = await compareIndexedFiles(a, b, options, ctx);
-          if (comparison) {
-            return { kind: 'text', summary: comparison.summary, reformat: prepared.reformat, structureError };
-          }
-        }
-        if (prepared.kind !== 'text') {
-          return { kind: 'bytes', reason: 'binary', bytes: await compareBytes(a, b, ctx), problem: null };
-        }
-        comparison = await compareTextFiles(prepared.a, prepared.b, options, ctx);
-        return { kind: 'text', summary: comparison.summary, reformat: prepared.reformat, structureError };
+      async run(request, ctx) {
+        const result = await compareFiles(request, ctx);
+        const identicalBytes =
+          result.kind === 'bytes' ? result.bytes.identical : await sameBytes(request.a, request.b, ctx);
+        return { ...result, identicalBytes };
       },
     },
 

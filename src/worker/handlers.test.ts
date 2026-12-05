@@ -181,6 +181,23 @@ describe('structural comparison', () => {
     }
   }
 
+  it('says with every result whether the files are the same byte for byte', async () => {
+    const names = { a: 'a.json', b: 'b.json' };
+    const run = async (a: string, b: string) =>
+      value(createHandlers().compare.run({ ...settings, names, a: new Blob([a]), b: new Blob([b]) }, ctx));
+    expect(await run('{"a": 1}', '{"a": 1}')).toMatchObject({ kind: 'tree', identicalBytes: true });
+    // the same data: no changes, but other bytes
+    expect(await run('{"a": 1}', '{"a":1}')).toMatchObject({ kind: 'tree', identicalBytes: false });
+    expect(await run('{"a": 1}', '{"a": 2}')).toMatchObject({ kind: 'tree', identicalBytes: false });
+    const text = await value(
+      createHandlers().compare.run(
+        { ...settings, a: new Blob(['x' + String.fromCharCode(10)]), b: new Blob(['x' + String.fromCharCode(13, 10)]) },
+        ctx,
+      ),
+    );
+    expect(text).toMatchObject({ kind: 'text', identicalBytes: false });
+  });
+
   it('compares JSON above the tree byte limit as text, and says why', async () => {
     await withTreeLimits({ hardBytes: 100 }, async () => {
       // valid JSON, padded with whitespace past the limit

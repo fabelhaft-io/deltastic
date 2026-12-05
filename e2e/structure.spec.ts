@@ -41,6 +41,8 @@ test('JSON and JSON5 with the same data have no differences', async ({ page }) =
   await expect(summary).toContainText('No differences in the data.');
   await expect(summary).toContainText('order.json · JSON');
   await expect(summary).toContainText('order.json5 · JSON5');
+  // the same data, but not the same bytes
+  await expect(page.getByTestId('bytes-check')).toHaveText('Bytes do not match');
 });
 
 test('shows the changes in the tree and the list, linked', async ({ page }) => {

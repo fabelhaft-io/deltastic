@@ -1,3 +1,4 @@
+import { BytesCheck } from '../BytesCheck.tsx';
 import { useState } from 'react';
 import type { KeySuggestion } from '../../core/analyze/keys.ts';
 import type { ChangeSelection, PatternGroup } from '../../core/analyze/patterns.ts';
@@ -20,12 +21,14 @@ interface TreeResultProps {
   client: WorkerClient<DeltasticRequests>;
   summary: TreeSummary;
   names: { a: string; b: string };
+  /** whether the files are the same byte for byte */
+  identicalBytes: boolean;
   /** adds a "match by key" rule for an array and compares again */
   onMatchByKey: (suggestion: KeySuggestion) => void;
 }
 
 /** A structural comparison: summary, the tree collapsed to the changes, and the change list - linked. */
-export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultProps) {
+export function TreeResult({ client, summary, names, identicalBytes, onMatchByKey }: TreeResultProps) {
   const [current, setCurrent] = useState<number | null>(null);
   const { stats, changes } = summary;
   const [exportError, setExportError] = useState<string | null>(null);
@@ -116,6 +119,7 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
           <Side label="A" name={names.a} info={summary.a} />
           <Side label="B" name={names.b} info={summary.b} />
         </dl>
+        <BytesCheck identical={identicalBytes} />
         <p className="reformat-notice hint">{structureHint(summary)}</p>
         {summary.suggestions.map((suggestion) => (
           <div className="reformat-notice" role="note" key={suggestion.path} data-testid="key-suggestion">

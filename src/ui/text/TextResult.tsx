@@ -1,3 +1,4 @@
+import { BytesCheck } from '../BytesCheck.tsx';
 import type { TextSideInfo, TextSummary } from '../../core/diff/text/compare.ts';
 import type { ReformatInfo } from '../../core/reformat/prepare.ts';
 import type { WorkerClient } from '../../worker/client.ts';
@@ -13,12 +14,21 @@ interface TextResultProps {
   /** the files are JSON, but could not be compared by structure */
   structureError?: string | null;
   names: { a: string; b: string };
+  /** whether the files are the same byte for byte */
+  identicalBytes: boolean;
 }
 
-export function TextResult({ client, summary, reformat, structureError = null, names }: TextResultProps) {
+export function TextResult({
+  client,
+  summary,
+  reformat,
+  structureError = null,
+  names,
+  identicalBytes,
+}: TextResultProps) {
   return (
     <section className="text-result" aria-label="Result">
-      <Summary summary={summary} names={names} />
+      <Summary summary={summary} names={names} identicalBytes={identicalBytes} />
       {structureError && (
         <div className="reformat-notice problem" data-testid="structure-error">
           <p>Compared as text: {structureError}.</p>
@@ -30,7 +40,15 @@ export function TextResult({ client, summary, reformat, structureError = null, n
   );
 }
 
-function Summary({ summary, names }: { summary: TextSummary; names: { a: string; b: string } }) {
+function Summary({
+  summary,
+  names,
+  identicalBytes,
+}: {
+  summary: TextSummary;
+  names: { a: string; b: string };
+  identicalBytes: boolean;
+}) {
   const { stats, options } = summary;
   const optionsActive = options.whitespace !== 'exact' || options.ignoreCase;
   return (
@@ -53,6 +71,7 @@ function Summary({ summary, names }: { summary: TextSummary; names: { a: string;
         <Side label="A" name={names.a} info={summary.a} />
         <Side label="B" name={names.b} info={summary.b} />
       </dl>
+      <BytesCheck identical={identicalBytes} />
       <Notices summary={summary} />
     </div>
   );

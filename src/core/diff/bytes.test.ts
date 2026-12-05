@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CancelledError, immediateContext, type TaskContext } from '../model/task.ts';
-import { compareBytes } from './bytes.ts';
+import { compareBytes, sameBytes } from './bytes.ts';
 
 const blob = (text: string) => new Blob([text]);
 
@@ -49,5 +49,18 @@ describe('compareBytes', () => {
     await expect(compareBytes(blob('abcdef'), blob('abcdef'), immediateContext(controller.signal), 2)).rejects.toThrow(
       CancelledError,
     );
+  });
+});
+
+describe('sameBytes', () => {
+  it('reads files of the same size, and not files of different sizes', async () => {
+    const reads: string[] = [];
+    const ctx: TaskContext = { ...immediateContext(), progress: (phase) => reads.push(phase) };
+    expect(await sameBytes(blob('abc'), blob('abc'), ctx)).toBe(true);
+    expect(await sameBytes(blob('abc'), blob('abd'), ctx)).toBe(false);
+    expect(reads).toContain('bytes');
+    reads.length = 0;
+    expect(await sameBytes(blob('abc'), blob('abcd'), ctx)).toBe(false);
+    expect(reads).toEqual([]);
   });
 });
