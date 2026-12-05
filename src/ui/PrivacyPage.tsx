@@ -87,6 +87,12 @@ export function PrivacyPage() {
           GDPR). To do so, write to the e-mail address above. You also have the right to lodge a complaint with a data
           protection supervisory authority (Art. 77 GDPR), in particular in the member state of your habitual residence.
         </p>
+        <p>
+          Please note: we ourselves keep no personal data about the visitors of this website. Your files never leave
+          your browser, and we have no access to the server logs GitHub keeps. A request to us will therefore find no
+          data about you - unless you have written to us by e-mail, in which case we hold your address and your message.
+          For the server logs, please contact GitHub directly (see its privacy statement above).
+        </p>
 
         <p>Last updated: December 2026</p>
       </div>
@@ -160,6 +166,13 @@ export function PrivacyPage() {
           sich aus Ihrer besonderen Situation ergeben, widersprechen (Art. 21 DSGVO). Wenden Sie sich dazu an die oben
           genannte E-Mail-Adresse. Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77
           DSGVO), insbesondere in dem Mitgliedstaat Ihres Aufenthaltsorts.
+        </p>
+        <p>
+          Bitte beachten Sie: Wir selbst speichern keine personenbezogenen Daten über die Besucher dieser Website. Ihre
+          Dateien verlassen Ihren Browser nicht, und auf die Server-Logfiles von GitHub haben wir keinen Zugriff. Eine
+          Anfrage an uns wird daher ergeben, dass uns keine Daten über Sie vorliegen - es sei denn, Sie haben uns per
+          E-Mail geschrieben; dann liegen uns Ihre Adresse und Ihre Nachricht vor. Wegen der Server-Logfiles wenden Sie
+          sich bitte direkt an GitHub (siehe dessen Datenschutzerklärung oben).
         </p>
 
         <p>Stand: Dezember 2026</p>
