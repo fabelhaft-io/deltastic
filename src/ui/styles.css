@@ -1407,3 +1407,217 @@ button.chip.pattern-chip {
   color: var(--changed);
   opacity: 1;
 }
+
+/* --- analysis: values, structure, schema, columns, moves ---------------------------------------------------- */
+
+.analysis {
+  margin: 0.75rem 0;
+}
+
+.analysis-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.analysis-tabs button {
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: inherit;
+  padding: 0.3rem 0.8rem;
+  cursor: pointer;
+}
+
+.analysis-tabs button[aria-selected='true'] {
+  background: var(--surface);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.analysis-body {
+  padding: 0.75rem 0 0;
+  min-height: 4rem;
+}
+
+.analysis-body > .hint,
+.analysis-body .hint {
+  margin: 0.25rem 0;
+  font-size: 0.875rem;
+}
+
+.chart {
+  margin: 0;
+  min-width: 0;
+}
+
+.chart canvas {
+  display: block;
+}
+
+.icicle .chart canvas {
+  cursor: pointer;
+}
+
+.chart-hover {
+  min-height: 1.25em;
+}
+
+.chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.chart-toolbar .chips {
+  align-items: center;
+}
+
+.chart-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem 2rem;
+}
+
+.values-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.values-title .kind.added {
+  color: var(--changed-b);
+}
+
+.values-title .kind.removed {
+  color: var(--changed-a);
+}
+
+.breadcrumb {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.breadcrumb button[aria-current] {
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--fg);
+}
+
+.value-bars {
+  display: grid;
+  grid-template-columns: minmax(6rem, 18rem) minmax(4rem, 1fr) auto;
+  gap: 0.2rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+}
+
+.value-bars li {
+  display: contents;
+}
+
+.value-bars .value {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value-bars .bar {
+  align-self: center;
+  height: 0.75rem;
+  min-width: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.value-bars .count {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.chart-table {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.chart-table table,
+.data-table {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.chart-table th,
+.chart-table td,
+.data-table th,
+.data-table td {
+  padding: 0.2rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.data-table tbody th {
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.chart-table .number,
+.data-table .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.data-table .path {
+  font-family: var(--mono);
+}
+
+.data-table tr[aria-current='true'] {
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.data-table tr.only-a .path {
+  color: var(--changed-a);
+}
+
+.data-table tr.only-b .path {
+  color: var(--changed-b);
+}
+
+.data-table .type-changed {
+  color: var(--changed);
+  font-weight: 600;
+}
+
+.data-table .tag {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.schema-scroll {
+  max-height: 24rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+}
+
+.schema-scroll .data-table {
+  width: 100%;
+}

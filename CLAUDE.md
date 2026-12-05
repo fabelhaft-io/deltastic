@@ -82,8 +82,10 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
   - text view: an own windowed diff view for every size (see "Streaming view"). CodeMirror 6 with
     `@codemirror/merge` for small files is an **open question** (editing, search, syntax highlighting vs. a second
     view to maintain; it also needs `style-src` checks under our CSP) - not added.
-  - charts: Apache ECharts (Apache-2.0, canvas, tree-shaken via `echarts/core`); small custom canvas drawings for
-    the overview ruler and the moves view
+  - charts: **own canvas drawings** (`ui/analysis/`), no chart library. Decided in M7 over Apache ECharts: the
+    views are few and simple (histogram, scatter, Sankey, icicle, moves lines, heatmap), receive small aggregates
+    from the worker, and need our colours, symbols and linking; ECharts would add several hundred kB to the inlined
+    bundle for that. Revisit if views need zooming / brushing beyond what a few lines of canvas code give.
   - reformat: own token-based lexers / pretty-printers in `core/reformat` (see below), no parse-and-stringify
   - tree diff: own implementation in `core/diff` (needs our normalization options and path format);
     `jsondiffpatch` is fine for inspiration or rendering, but the change model is ours.
@@ -138,7 +140,8 @@ src/
                         #   workbook (sheets), export
     limits.ts           # soft / hard size limits per format (measured with bench/)
     analyze/            # aggregates for the views: patterns.ts (change patterns), keys.ts (array key
-                        #   suggestions), table.ts (patterns per column, cell heatmap); later schema, stats
+                        #   suggestions), table.ts (patterns per column, cell heatmap, column statistics),
+                        #   values.ts (value views of a group), schema.ts (schema of both trees), moves.ts
                         # (exports live next to their diff: diff/tree/export.ts, diff/table/export.ts)
   worker/               # owns the data, parses + diffs, answers page requests, posts progress
     protocol.ts         # message types + the request map, shared by UI and worker (see "Worker protocol")
@@ -154,6 +157,9 @@ src/
     table/              # table result: TableResult (sheet tabs, summary, key suggestion, exports), TableDiffView
                         #   (grid windowed in both directions), TableHeatmap, TableChangesList; patterns reuse
                         #   TreePatterns
+    analysis/           # the analysis panel (tabs): ValuesView (HistogramChart, ScatterChart, FlowChart), Icicle,
+                        #   SchemaDiffTable, ColumnStatsTable, MovesChart; canvas.ts (sharp canvas as wide as its
+                        #   parent, redrawn on colour-scheme changes), useLoad (one worker request per key)
 e2e/                    # Playwright tests against the production build (privacy / CSP, accessibility, end to
                         #   end); readme.shot.ts makes the README screenshots (npm run screenshots)
 docker/                 # nginx config of the Docker image (Dockerfile in the root)
@@ -374,16 +380,32 @@ Besides the tree (changes only + context) and the text diff:
 - **Grouped change patterns** (done for JSON, see "Structural diff"): paths with wildcards (`$.items[*].price`),
   identical changes grouped, with detectors for value mappings (`"EUR" -> "€"` 300x), number shifts (all +5 %),
   type changes, null / empty.
-- **Icicle chart** of the structure coloured by change density; **schema diff** (fields, types, occurrence).
-- Tables: **cell heatmap** (downsampled, done) and patterns per column (done); **column statistics** later.
-- Value views from a pattern group / column: **Sankey** for categories, **histogram / scatter** for numbers,
-  **moves** for re-ordered elements.
+- An **analysis panel** below the patterns, as tabs (trees: Values, Structure, Schema, Moves; tables: Values,
+  Columns, Moves). Moves only appears if something can move (moved changes; rows matched by key).
+- **Values** of a pattern group (`core/analyze/values.ts`): changed numbers (80 % of the pairs, also written as
+  strings) as a histogram of `new - old` (absolute or percent) and an old-vs-new scatter with the line y = x (at
+  most 2,000 points, sampled); other changes as **flows** from old to new values (Sankey, top 12 pairs, with a
+  table); added / removed values as a histogram (numbers) or the most frequent values.
+- **Structure** (trees): an **icicle chart** of the schema (`core/analyze/schema.ts`: every path with array
+  indices as `*`, objects with more than 100 distinct keys collapsed into a `*` map, at most 5,000 paths), width
+  by values or by changes, darker with more changes per value; a click zooms in and selects the path, the
+  breadcrumb zooms out. **Schema** lists the same paths: count, types and array lengths per side, changes below;
+  "only paths that differ" (changes, only on one side, other types).
+- **Columns** (tables): per column and side the type (95 % rule: number / ISO date / boolean / text), fill rate,
+  distinct values (counted up to 10,000), range, and the changed cells; differences shown as `A → B`.
+- **Moves**: the array with the most moved elements of a group (or of all), or the rows matched by key that are
+  off the longest run in A's order - a line per element from its position in A to its position in B (sampled to
+  2,000 lines).
+- Tables: **cell heatmap** (downsampled) above the grid; a click on a column chooses its group.
 
 Rules:
 
 - Everything is computed in the worker by `core/analyze/`; the UI receives aggregates (counts, samples,
   downsampled grids), never all changes per group. Group while diffing, don't hold the change list twice.
-- **Linked views**: selecting a pattern group, subtree or column filters all other views.
+- **Linked views**: a pattern group selects the Values tab, filters the change list (chip) and highlights its
+  path in the structure views; a path (icicle, schema, breadcrumb) filters the change list to the changes at and
+  below it (`treeSelect`, ids from `PATH_SELECTION` = 2^20 in `handlers.ts`, one per path) and the patterns to the
+  groups below it; a column (statistics, heatmap) chooses its group. Clearing the chip clears the selection.
 - Canvas rendering for anything with many elements (no SVG / DOM node per change).
 - **Colour-blind safe** palette (blue / orange, not green / red) and the kind of change is always also shown as a
   symbol (`+ - ~ ↕`), never by colour alone.
@@ -534,10 +556,10 @@ type DeltasticRequests = {
   ruler / navigate / lineDetail / changeRow / changes / searchHit / formatted: ...   // page
   search: { params: { query; caseSensitive }; result: { searchId; total } };    // work, key 'search'
   treeLayout / treeRows / treeRuler / treeNodeOf / treeRowOf / treeChanges / treeCounts: ...  // page (tree view)
-  treePatterns / treeExport: ...                                                 // work
+  treePatterns / treeValues / treeSchema / treeSelect / treeMoves / treeExport: ...   // work
   tableLayout / tableRows / tableRuler / tableColumns / tableLocate / tableChanges / tableCounts: ...
                                                                                  // page (table view)
-  tablePatterns / tableHeatmap / tableExport / tableSheet: ...                   // work
+  tablePatterns / tableValues / tableColumnStats / tableMoves / tableHeatmap / tableExport / tableSheet: ... // work
 };
 
 type ClientMessage =                                  // UI -> worker

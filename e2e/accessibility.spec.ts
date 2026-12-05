@@ -113,6 +113,38 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoViolations(page);
     });
 
+    test('every analysis view of a tree and a table result', async ({ page }) => {
+      await page.goto('./');
+      const tree = RESULTS[1] as (typeof RESULTS)[number];
+      await compareTexts(page, tree.a, tree.b);
+      const analysis = page.getByTestId('analysis');
+      await page.getByTestId('tree-patterns').getByRole('button').first().click();
+      await expect(analysis.getByTestId('values-view').getByRole('img').first()).toBeVisible();
+      await expectNoViolations(page);
+      for (const [tab, ready] of [
+        ['Structure', 'icicle'],
+        ['Schema', 'schema-diff'],
+      ] as const) {
+        await analysis.getByRole('tab', { name: tab }).click();
+        await expect(analysis.getByTestId(ready)).toBeVisible();
+        await expectNoViolations(page);
+      }
+      await page.goto('./');
+      await compareTexts(
+        page,
+        ['sku,price', 'S1,1', 'S2,2', 'S3,3'].join('\n'),
+        ['sku,price', 'S2,2.5', 'S1,1', 'S3,3'].join('\n'),
+      );
+      await page.getByLabel('Key columns').fill('sku');
+      await page.getByLabel('Key columns').press('Enter');
+      await expect(page.getByTestId('summary')).toContainText('Rows are matched by sku');
+      await expect(analysis.getByTestId('column-stats')).toBeVisible();
+      await expectNoViolations(page);
+      await analysis.getByRole('tab', { name: 'Moves' }).click();
+      await expect(analysis.getByTestId('moves-chart')).toBeVisible();
+      await expectNoViolations(page);
+    });
+
     test('the licenses page', async ({ page }) => {
       await page.goto('./#/licenses');
       await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();
@@ -153,7 +185,7 @@ test('tree and table results: n / p step through the changes, the rows can be fo
 test('sheet tabs: one tab stop, arrow keys switch the sheet and keep the focus', async ({ page }) => {
   await page.goto('./');
   await compareWorkbooks(page);
-  const tabs = page.getByRole('tab');
+  const tabs = page.getByTestId('sheet-tabs').getByRole('tab');
   await expect(tabs).toHaveCount(3);
   await expect(tabs.nth(0)).toHaveAttribute('tabindex', '0');
   await expect(tabs.nth(1)).toHaveAttribute('tabindex', '-1');
@@ -167,5 +199,5 @@ test('sheet tabs: one tab stop, arrow keys switch the sheet and keep the focus',
   await page.keyboard.press('ArrowRight');
   await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
   await expect(tabs.nth(0)).toBeFocused();
-  await expect(page.getByRole('tabpanel')).toContainText('~1 cell changed');
+  await expect(page.locator('#sheet-panel')).toContainText('~1 cell changed');
 });

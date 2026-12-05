@@ -18,13 +18,15 @@ const MAX_COLUMN_WIDTH = 32;
 interface TableHeatmapProps {
   client: WorkerClient<DeltasticRequests>;
   columns: TableColumnInfo[];
+  /** a click on a column: its changes */
+  onSelectColumn: (name: string) => void;
 }
 
 /**
  * Where the changes are: the merged rows from top to bottom (downsampled into buckets), one column per table
  * column, darker where more cells changed; the strips on the left show removed (orange) and added (blue) rows.
  */
-export function TableHeatmap({ client, columns }: TableHeatmapProps) {
+export function TableHeatmap({ client, columns, onSelectColumn }: TableHeatmapProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [heatmap, setHeatmap] = useState<Heatmap | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,6 +99,16 @@ export function TableHeatmap({ client, columns }: TableHeatmapProps) {
     return null;
   }
 
+  const columnAt = (event: MouseEvent<HTMLCanvasElement>): TableColumnInfo | null => {
+    const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+    return x < left ? null : (columns[Math.floor((x - left) / columnWidth)] ?? null);
+  };
+  const click = (event: MouseEvent<HTMLCanvasElement>) => {
+    const column = columnAt(event);
+    if (column) {
+      onSelectColumn(column.name);
+    }
+  };
   const describe = (event: MouseEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - box.left;
@@ -131,10 +143,13 @@ export function TableHeatmap({ client, columns }: TableHeatmapProps) {
         style={{ width, height }}
         onMouseMove={describe}
         onMouseLeave={() => setHover(null)}
+        onClick={click}
         role="img"
         aria-label="Changed cells per region of the table"
       />
-      <p className="hint heatmap-hover">{hover ?? 'Point at the heatmap to see the rows and column.'}</p>
+      <p className="hint heatmap-hover">
+        {hover ?? 'Point at the heatmap to see the rows and column; click a column to list its changes.'}
+      </p>
     </section>
   );
 }

@@ -123,3 +123,133 @@ export function tableHeatmap(view: TableView, maxBuckets: number): TableHeatmap 
   }
   return { buckets, rowsPerBucket, columns, changed, added, removed };
 }
+
+// --- column statistics ------------------------------------------------------------------------------------------
+
+export type ColumnType = 'empty' | 'number' | 'date' | 'boolean' | 'text';
+
+export interface ColumnSide {
+  /** the column exists on this side */
+  present: boolean;
+  /** rows with a value */
+  filled: number;
+  rows: number;
+  /** distinct values, counted up to `MAX_DISTINCT` (`distinctCapped`: there are more) */
+  distinct: number;
+  distinctCapped: boolean;
+  /** what at least 95 % of the values are */
+  type: ColumnType;
+  /** numbers and ISO dates: the smallest and the largest value as written */
+  min: string | null;
+  max: string | null;
+}
+
+export interface ColumnStats {
+  /** merged column index */
+  column: number;
+  name: string;
+  state: TableColumn['state'];
+  key: boolean;
+  ignored: boolean;
+  /** changed cells in this column */
+  changed: number;
+  a: ColumnSide;
+  b: ColumnSide;
+}
+
+export const MAX_DISTINCT = 10_000;
+const NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+const BOOLEAN = /^(?:true|false|yes|no)$/i;
+
+function sideStats(rows: readonly (readonly string[])[], index: number): ColumnSide {
+  if (index < 0) {
+    return {
+      present: false,
+      filled: 0,
+      rows: rows.length,
+      distinct: 0,
+      distinctCapped: false,
+      type: 'empty',
+      min: null,
+      max: null,
+    };
+  }
+  const distinct = new Set<string>();
+  let capped = false;
+  let filled = 0;
+  let numbers = 0;
+  let dates = 0;
+  let booleans = 0;
+  let minNumber = Infinity;
+  let maxNumber = -Infinity;
+  let minNumberText: string | null = null;
+  let maxNumberText: string | null = null;
+  let minDate: string | null = null;
+  let maxDate: string | null = null;
+  for (const row of rows) {
+    const value = cellOf(row, index).trim();
+    if (value === '') {
+      continue;
+    }
+    filled++;
+    if (!capped) {
+      distinct.add(value);
+      capped = distinct.size > MAX_DISTINCT;
+    }
+    if (NUMBER.test(value)) {
+      numbers++;
+      const n = Number(value);
+      if (n < minNumber) {
+        minNumber = n;
+        minNumberText = value;
+      }
+      if (n > maxNumber) {
+        maxNumber = n;
+        maxNumberText = value;
+      }
+    } else if (ISO_DATE.test(value)) {
+      dates++;
+      if (minDate === null || value < minDate) {
+        minDate = value;
+      }
+      if (maxDate === null || value > maxDate) {
+        maxDate = value;
+      }
+    } else if (BOOLEAN.test(value)) {
+      booleans++;
+    }
+  }
+  const share = (n: number) => filled > 0 && n >= 0.95 * filled;
+  const type: ColumnType =
+    filled === 0 ? 'empty' : share(numbers) ? 'number' : share(dates) ? 'date' : share(booleans) ? 'boolean' : 'text';
+  return {
+    present: true,
+    filled,
+    rows: rows.length,
+    distinct: capped ? MAX_DISTINCT : distinct.size,
+    distinctCapped: capped,
+    type,
+    min: type === 'number' ? minNumberText : type === 'date' ? minDate : null,
+    max: type === 'number' ? maxNumberText : type === 'date' ? maxDate : null,
+  };
+}
+
+/** Per merged column: both sides' fill rate, distinct values, type and range, and the changed cells. */
+export function columnStats(view: TableView): ColumnStats[] {
+  const { diff, a, b } = view;
+  const changed = new Array<number>(diff.columns.length).fill(0);
+  for (const column of diff.cellColumns) {
+    changed[column] = (changed[column] as number) + 1;
+  }
+  return diff.columns.map((column, index) => ({
+    column: index,
+    name: column.name,
+    state: column.state,
+    key: column.key,
+    ignored: column.ignored,
+    changed: changed[index] as number,
+    a: sideStats(a.rows, column.a),
+    b: sideStats(b.rows, column.b),
+  }));
+}

@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { KeySuggestion } from '../../core/analyze/keys.ts';
-import type { PatternGroup } from '../../core/analyze/patterns.ts';
+import type { ChangeSelection, PatternGroup } from '../../core/analyze/patterns.ts';
+import { isUnder } from '../../core/analyze/schema.ts';
 import type { TreeFormat, TreeSideInfo, TreeSummary } from '../../core/diff/tree/compare.ts';
 import type { TreeExportFormat } from '../../core/diff/tree/export.ts';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
+import { TreeAnalysis, type TreeTab } from '../analysis/TreeAnalysis.tsx';
 import { saveBlob } from '../download.ts';
 import { formatBytes, formatNumber } from '../format.ts';
 import { messageOf } from '../text/requests.ts';
@@ -27,14 +29,40 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
   const [current, setCurrent] = useState<number | null>(null);
   const { stats, changes } = summary;
   const [exportError, setExportError] = useState<string | null>(null);
+  // the pattern group chosen (its values), the path chosen in the structure views (the patterns below it), and what
+  // the change list shows: one of them
   const [group, setGroup] = useState<PatternGroup | null>(null);
-  // a pattern group: list its changes and show the first one in the tree
-  const selectGroup = (chosen: PatternGroup) => {
-    setGroup(chosen);
+  const [path, setPath] = useState<{ pointer: string; display: string } | null>(null);
+  const [selection, setSelection] = useState<ChangeSelection | null>(null);
+  const [tab, setTab] = useState<TreeTab>('structure');
+  const showFirst = (chosen: ChangeSelection) => {
+    setSelection(chosen);
     client
       .request('treeChanges', { from: 0, count: 1, filter: 'all', group: chosen.id })
       .then(({ entries }) => setCurrent(entries[0]?.number ?? null))
       .catch((reason: unknown) => setExportError(messageOf(reason)));
+  };
+  // a pattern group: list its changes, show the first one in the tree and its values
+  const selectGroup = (chosen: PatternGroup) => {
+    setGroup(chosen);
+    setTab('values');
+    showFirst(chosen);
+  };
+  // a path: list the changes at and below it, and only its patterns
+  const selectPath = (pointer: string) => {
+    client
+      .request('treeSelect', { pointer })
+      .then((chosen) => {
+        setGroup(null);
+        setPath(pointer === '' ? null : { pointer, display: chosen.display });
+        showFirst(chosen);
+      })
+      .catch((reason: unknown) => setExportError(messageOf(reason)));
+  };
+  const clearSelection = () => {
+    setSelection(null);
+    setGroup(null);
+    setPath(null);
   };
   const download = (format: TreeExportFormat) => {
     setExportError(null);
@@ -118,6 +146,20 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
             note="changes at the same path in every element, and what they have in common"
             selected={group}
             onSelect={selectGroup}
+            filter={
+              path === null
+                ? null
+                : { label: path.display, visible: (candidate) => isUnder(candidate.pointer, path.pointer) }
+            }
+          />
+          <TreeAnalysis
+            client={client}
+            tab={tab}
+            onTab={setTab}
+            group={group}
+            path={group?.pointer ?? path?.pointer ?? null}
+            onSelectPath={selectPath}
+            moved={stats.moved}
           />
           <div className="diff-toolbar">
             <span className="downloads" data-testid="tree-export">
@@ -165,8 +207,8 @@ export function TreeResult({ client, summary, names, onMatchByKey }: TreeResultP
             count={changes}
             current={current}
             onSelect={setCurrent}
-            group={group}
-            onClearGroup={() => setGroup(null)}
+            group={selection}
+            onClearGroup={clearSelection}
           />
         </>
       )}

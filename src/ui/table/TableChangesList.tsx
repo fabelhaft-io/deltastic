@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import type { PatternGroup } from '../../core/analyze/patterns.ts';
+import type { ChangeSelection } from '../../core/analyze/patterns.ts';
 import type { TableChangeEntry, TableChangeFilter, TableChangeKind } from '../../core/diff/table/view.ts';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
@@ -17,7 +17,7 @@ interface TableChangesListProps {
   current: number | null;
   onSelect: (number: number) => void;
   /** a pattern group (a column, or the added / removed rows): only its changes are listed */
-  group: PatternGroup | null;
+  group: ChangeSelection | null;
   onClearGroup: () => void;
 }
 
@@ -137,7 +137,8 @@ export function TableChangesList({ client, count, current, onSelect, group, onCl
               title="Show all changes again"
               onClick={onClearGroup}
             >
-              {SIGNS[group.kind]} {group.display} <span className="count">{formatNumber(group.count)}</span>{' '}
+              {group.kind ? `${SIGNS[group.kind]} ` : 'at and below '}
+              {group.display} <span className="count">{formatNumber(group.count)}</span>{' '}
               <span aria-hidden="true">✕</span>
               <span className="visually-hidden"> (clear)</span>
             </button>

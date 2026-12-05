@@ -12,8 +12,11 @@ import type { StructureSettings, TreeSummary } from '../core/diff/tree/compare.t
 import type { TreeChangeKind } from '../core/diff/tree/diff.ts';
 import type { TreeChangeEntry, TreeChangeFilter, TreeRow } from '../core/diff/tree/view.ts';
 import type { TreeExportFormat } from '../core/diff/tree/export.ts';
-import type { PatternGroup } from '../core/analyze/patterns.ts';
-import type { TableHeatmap } from '../core/analyze/table.ts';
+import type { MovesSummary } from '../core/analyze/moves.ts';
+import type { ChangeSelection, PatternGroup } from '../core/analyze/patterns.ts';
+import type { SchemaSummary } from '../core/analyze/schema.ts';
+import type { ColumnStats, TableHeatmap } from '../core/analyze/table.ts';
+import type { ValueSummary } from '../core/analyze/values.ts';
 import type { TableSummary } from '../core/diff/table/compare.ts';
 import type { TableExportFormat } from '../core/diff/table/export.ts';
 import type {
@@ -90,7 +93,7 @@ export type DeltasticRequests = {
   treeNodeOf: { params: { number: number }; result: { node: number; ancestors: number[] } | null };
   /** the row of a node in a layout, -1 if hidden */
   treeRowOf: { params: { layoutId: number; node: number }; result: number };
-  /** `group`: only the changes of a pattern group (from `treePatterns`), instead of `filter` */
+  /** `group`: only the changes of a pattern group (from `treePatterns`) or a path (`treeSelect`), not `filter` */
   treeChanges: {
     params: { from: number; count: number; filter: TreeChangeFilter; group: number | null };
     result: { from: number; entries: TreeChangeEntry[] };
@@ -98,6 +101,14 @@ export type DeltasticRequests = {
   treeCounts: { params: Record<string, never>; result: Record<TreeChangeKind, number> };
   /** the change patterns, largest first, at most `limit` groups; `total`: all groups */
   treePatterns: { params: { limit: number }; result: { groups: PatternGroup[]; total: number } };
+  /** the value view of a pattern group */
+  treeValues: { params: { group: number }; result: ValueSummary };
+  /** the schema of both trees with the changes per path (schema diff, icicle chart) */
+  treeSchema: { params: Record<string, never>; result: SchemaSummary };
+  /** the changes at and below a schema path, as a selection for `treeChanges` */
+  treeSelect: { params: { pointer: string }; result: ChangeSelection };
+  /** the moves of a `moved` pattern group, or (null) of all moved changes */
+  treeMoves: { params: { group: number | null }; result: MovesSummary | null };
   /** the changes as a file: JSON, CSV or JSON Patch */
   treeExport: { params: { format: TreeExportFormat; names: { a: string; b: string } }; result: Blob };
   // the grid of a table comparison
@@ -120,6 +131,12 @@ export type DeltasticRequests = {
   tableCounts: { params: Record<string, never>; result: Record<TableChangeKind, number> };
   /** change patterns per column, largest first */
   tablePatterns: { params: { limit: number }; result: { groups: PatternGroup[]; total: number } };
+  /** the value view of a pattern group (a column's changed cells) */
+  tableValues: { params: { group: number }; result: ValueSummary };
+  /** per column: fill rate, distinct values, type and range on both sides */
+  tableColumnStats: { params: Record<string, never>; result: ColumnStats[] };
+  /** rows matched by key that are in another order in B; null if none (or matched by position) */
+  tableMoves: { params: Record<string, never>; result: MovesSummary | null };
   /** changes per region: at most `buckets` row buckets × all columns */
   tableHeatmap: { params: { buckets: number }; result: TableHeatmap };
   /** switches to another sheet of a workbook comparison: its summary; layouts and patterns start over */

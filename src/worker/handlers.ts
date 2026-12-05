@@ -1,5 +1,18 @@
-import { analyzePatterns, type PatternAnalysis } from '../core/analyze/patterns.ts';
-import { analyzeTablePatterns, tableHeatmap } from '../core/analyze/table.ts';
+import { tableMoves, treeMoves } from '../core/analyze/moves.ts';
+import {
+  analyzePatterns,
+  changeWildcard,
+  type ChangeSelection,
+  type PatternAnalysis,
+  type ValuePair,
+} from '../core/analyze/patterns.ts';
+import { buildSchema, isUnder, type SchemaSummary } from '../core/analyze/schema.ts';
+import { analyzeTablePatterns, columnStats, tableHeatmap, type ColumnStats } from '../core/analyze/table.ts';
+import { summarizeValues } from '../core/analyze/values.ts';
+import { cellOf } from '../core/model/table.ts';
+import { JsonScalar, displayWildcard } from '../core/model/tree.ts';
+import { ROW, type TableColumn } from '../core/diff/table/diff.ts';
+import type { TreeChange } from '../core/diff/tree/diff.ts';
 import { bothTables, compareTableFiles, type TableComparison } from '../core/diff/table/compare.ts';
 import { exportTable } from '../core/diff/table/export.ts';
 import { MAX_COLUMNS_PER_REQUEST, TableView, type TableLayout } from '../core/diff/table/view.ts';
@@ -34,6 +47,8 @@ const MAX_CHANGES_PER_REQUEST = 2000;
 const MAX_TREE_ROWS_PER_REQUEST = 2000;
 const MAX_PATTERN_GROUPS = 500;
 const MAX_HEATMAP_BUCKETS = 2000;
+/** Ids of path selections (`treeSelect`) start here, above any pattern group id. */
+const PATH_SELECTION = 1 << 20;
 
 /** What Reformat reports for workbooks compared as text: their sheets as tab-separated values. */
 const WORKBOOK_TEXT: ReformatInfo = {
@@ -64,6 +79,11 @@ export function createHandlers(): Handlers<DeltasticRequests> {
   let patterns: PatternAnalysis | null = null;
   let treeView: TreeView | null = null;
   let treeLayout: TreeLayout | null = null;
+  let schema: SchemaSummary | null = null;
+  // per change: its pointer with array indices as `*`; path selections by id - PATH_SELECTION
+  let changePointers: string[] | null = null;
+  let pathSelections: number[][] = [];
+  const pathIds = new Map<string, number>();
   // a table comparison (CSV, or the current sheet of a workbook)
   let table: TableComparison | null = null;
   // Excel: all sheets, `table` is one of them
@@ -71,6 +91,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
   let tableView: TableView | null = null;
   let tableLayout: TableLayout | null = null;
   let tablePatterns: PatternAnalysis | null = null;
+  let tableStats: ColumnStats[] | null = null;
 
   const requireComparison = (): TextComparison => {
     if (!comparison) {
@@ -91,6 +112,9 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     patterns ??= analyzePatterns(tree.diff, tree.rootA, tree.rootB, tree.summary.style);
     return patterns;
   };
+  /** The changes of a pattern group or a path selection. */
+  const treeMembers = (id: number): number[] =>
+    id >= PATH_SELECTION ? (pathSelections[id - PATH_SELECTION] ?? []) : (requirePatterns().members[id] ?? []);
   const requireTreeLayout = (id: number): TreeLayout => {
     if (id !== layoutId || !treeLayout) {
       throw new StaleError(`layout ${id} was replaced by layout ${layoutId}`);
@@ -126,6 +150,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     tableView = new TableView(shown.diff, shown.a, shown.b);
     tableLayout = null;
     tablePatterns = null;
+    tableStats = null;
   };
 
   /**
@@ -184,6 +209,10 @@ export function createHandlers(): Handlers<DeltasticRequests> {
         patterns = null;
         treeView = null;
         treeLayout = null;
+        schema = null;
+        changePointers = null;
+        pathSelections = [];
+        pathIds.clear();
         table = null;
         sheets = null;
         tableView = null;
@@ -287,7 +316,7 @@ export function createHandlers(): Handlers<DeltasticRequests> {
     treeChanges: {
       priority: 'page',
       run({ from, count, filter, group }) {
-        const only = group === null ? null : (requirePatterns().members[group] ?? []);
+        const only = group === null ? null : treeMembers(group);
         return {
           from,
           entries: requireTree().changes(from, Math.min(count, MAX_CHANGES_PER_REQUEST), filter, only),
@@ -300,6 +329,72 @@ export function createHandlers(): Handlers<DeltasticRequests> {
       run({ limit }) {
         const { groups } = requirePatterns();
         return { groups: groups.slice(0, Math.min(limit, MAX_PATTERN_GROUPS)), total: groups.length };
+      },
+    },
+
+    treeValues: {
+      priority: 'work',
+      run({ group }) {
+        const info = requirePatterns().groups[group];
+        if (!tree || !info) {
+          throw new Error(`no pattern group ${group}`);
+        }
+        const { changes } = tree.diff;
+        const pairs: ValuePair[] = treeMembers(group).map((index) => changes[index] as TreeChange);
+        return summarizeValues(info.kind, pairs);
+      },
+    },
+
+    treeSchema: {
+      priority: 'work',
+      async run(_, ctx) {
+        if (!tree) {
+          throw new Error('no structural comparison loaded');
+        }
+        schema ??= await buildSchema(tree.rootA, tree.rootB, tree.diff.changes, tree.summary.style, ctx);
+        return schema;
+      },
+    },
+
+    treeSelect: {
+      priority: 'work',
+      run({ pointer }): ChangeSelection {
+        if (!tree) {
+          throw new Error('no structural comparison loaded');
+        }
+        const { diff, rootA, rootB, summary } = tree;
+        changePointers ??= diff.changes.map((change) => changeWildcard(change, rootA, rootB));
+        // the same path again: the same selection (ids stay valid while a list shows them)
+        let index = pathIds.get(pointer);
+        if (index === undefined) {
+          const members: number[] = [];
+          changePointers.forEach((changePointer, change) => {
+            if (isUnder(changePointer, pointer)) {
+              members.push(change);
+            }
+          });
+          index = pathSelections.push(members) - 1;
+          pathIds.set(pointer, index);
+        }
+        return {
+          id: PATH_SELECTION + index,
+          kind: null,
+          display: displayWildcard(pointer, summary.style),
+          count: (pathSelections[index] as number[]).length,
+        };
+      },
+    },
+
+    treeMoves: {
+      priority: 'work',
+      run({ group }) {
+        if (!tree) {
+          throw new Error('no structural comparison loaded');
+        }
+        const { diff, rootA, rootB, summary } = tree;
+        const changes =
+          group === null ? diff.changes : treeMembers(group).map((index) => diff.changes[index] as TreeChange);
+        return treeMoves(changes, rootA, rootB, summary.style);
       },
     },
 
@@ -389,6 +484,53 @@ export function createHandlers(): Handlers<DeltasticRequests> {
       run({ limit }) {
         const { groups } = requireTablePatterns();
         return { groups: groups.slice(0, Math.min(limit, MAX_PATTERN_GROUPS)), total: groups.length };
+      },
+    },
+
+    tableValues: {
+      priority: 'work',
+      run({ group }) {
+        const view = requireTable();
+        const analysis = requireTablePatterns();
+        const info = analysis.groups[group];
+        if (!info) {
+          throw new Error(`no pattern group ${group}`);
+        }
+        if (info.pointer === '') {
+          // whole rows or columns: no values to show
+          return { type: 'none', count: info.count };
+        }
+        const { diff, a, b } = view;
+        const pairs: ValuePair[] = [];
+        for (const index of analysis.members[group] ?? []) {
+          const at = view.locate(index + 1);
+          if (!at || at.merged < 0 || at.column < 0 || diff.state[at.merged] !== ROW.CHANGED) {
+            continue;
+          }
+          const column = diff.columns[at.column] as TableColumn;
+          const scalar = (value: string) => new JsonScalar('string', JSON.stringify(value));
+          pairs.push({
+            a: scalar(cellOf(a.rows[diff.rowA[at.merged] as number], column.a)),
+            b: scalar(cellOf(b.rows[diff.rowB[at.merged] as number], column.b)),
+          });
+        }
+        return summarizeValues(info.kind, pairs);
+      },
+    },
+
+    tableColumnStats: {
+      priority: 'work',
+      run() {
+        tableStats ??= columnStats(requireTable());
+        return tableStats;
+      },
+    },
+
+    tableMoves: {
+      priority: 'work',
+      run() {
+        const { diff, a, b } = requireTable();
+        return tableMoves(diff, a.rows.length, b.rows.length);
       },
     },
 

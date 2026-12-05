@@ -59,6 +59,9 @@ minified files are detected automatically.
   columns marked, a heatmap of where the changes are, one tab per sheet
 - **Patterns** - changes grouped by path or column, with what they have in common: "all +5.0 %",
   `"toys" → "games"`
+- **Analysis** - for a pattern, what its values look like (differences as a histogram, old against new, flows from
+  old to new values); the structure of both files as an icicle chart and a schema side by side; statistics per
+  table column; where re-ordered elements or rows went. Choosing a pattern, path or column filters the change list
 - **Change list** - one line per change (path or row and column, old value, new value), exportable as JSON, CSV or
   - for JSON - JSON Patch (RFC 6902)
 

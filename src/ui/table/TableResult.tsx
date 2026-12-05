@@ -5,6 +5,7 @@ import type { TableExportFormat } from '../../core/diff/table/export.ts';
 import type { TableColumnInfo } from '../../core/diff/table/view.ts';
 import type { WorkerClient } from '../../worker/client.ts';
 import type { DeltasticRequests } from '../../worker/protocol.ts';
+import { TableAnalysis, type TableTab } from '../analysis/TableAnalysis.tsx';
 import { saveBlob } from '../download.ts';
 import { formatBytes, formatNumber } from '../format.ts';
 import { ignorable, messageOf } from '../text/requests.ts';
@@ -13,6 +14,7 @@ import { TreePatterns } from '../tree/TreePatterns.tsx';
 import { TableChangesList } from './TableChangesList.tsx';
 import { TableDiffView } from './TableDiffView.tsx';
 import { TableHeatmap } from './TableHeatmap.tsx';
+import { tabKeyTarget } from '../tabs.ts';
 import { useChangeKeys } from '../useChangeKeys.ts';
 
 interface TableResultProps {
@@ -114,18 +116,7 @@ function SheetTabs({
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const focused = buttons.current.findIndex((button) => button === document.activeElement);
-    const from = focused >= 0 ? focused : current;
-    const last = sheets.length - 1;
-    const to =
-      event.key === 'ArrowRight'
-        ? (from + 1) % sheets.length
-        : event.key === 'ArrowLeft'
-          ? (from + last) % sheets.length
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? last
-              : null;
+    const to = tabKeyTarget(event, focused >= 0 ? focused : current, sheets.length);
     if (to === null) {
       return;
     }
@@ -191,11 +182,25 @@ function TableSheetResult({ client, summary, names, onMatchByKey }: TableSheetRe
       });
   }, [client]);
 
+  const [tab, setTab] = useState<TableTab>('columns');
   const selectGroup = (chosen: PatternGroup) => {
     setGroup(chosen);
+    setTab('values');
     client
       .request('tableChanges', { from: 0, count: 1, filter: 'all', group: chosen.id })
       .then(({ entries }) => setCurrent(entries[0]?.number ?? null))
+      .catch((reason: unknown) => setError(messageOf(reason)));
+  };
+  // a column (statistics, heatmap): the group of its changed cells
+  const selectColumn = (name: string) => {
+    client
+      .request('tablePatterns', { limit: MAX_GROUPS })
+      .then(({ groups }) => {
+        const found = groups.find((candidate) => candidate.kind === 'changed' && candidate.pointer === name);
+        if (found) {
+          selectGroup(found);
+        }
+      })
       .catch((reason: unknown) => setError(messageOf(reason)));
   };
   const download = (format: TableExportFormat) => {
@@ -291,7 +296,15 @@ function TableSheetResult({ client, summary, names, onMatchByKey }: TableSheetRe
             selected={group}
             onSelect={selectGroup}
           />
-          <TableHeatmap client={client} columns={columns} />
+          <TableAnalysis
+            client={client}
+            tab={tab}
+            onTab={setTab}
+            group={group}
+            onSelectColumn={selectColumn}
+            byKey={summary.keyColumns.length > 0}
+          />
+          <TableHeatmap client={client} columns={columns} onSelectColumn={selectColumn} />
           <div className="diff-toolbar">
             <span className="downloads" data-testid="table-export">
               Export:{' '}
@@ -331,6 +344,9 @@ function TableSheetResult({ client, summary, names, onMatchByKey }: TableSheetRe
     </>
   );
 }
+
+/** Pattern groups looked through for a column's group (as many as the patterns list loads). */
+const MAX_GROUPS = 500;
 
 const plural = (count: number, word: string) => (count === 1 ? word : `${word}s`);
 

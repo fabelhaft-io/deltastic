@@ -35,6 +35,17 @@ export interface PatternGroup {
   summary: string;
 }
 
+/**
+ * What a change list can be filtered to: a pattern group, or the changes at and below a path (`kind` null) chosen
+ * in the schema views. `id` is passed back in change requests.
+ */
+export interface ChangeSelection {
+  id: number;
+  kind: TreeChangeKind | null;
+  display: string;
+  count: number;
+}
+
 export interface PatternAnalysis {
   /** largest first */
   groups: PatternGroup[];
@@ -81,7 +92,7 @@ export function analyzePatterns(
 }
 
 /** The change's pointer (in A for removed) with array indices as `*`. */
-function changeWildcard(change: TreeChange, rootA: JsonNode | null, rootB: JsonNode | null): string {
+export function changeWildcard(change: TreeChange, rootA: JsonNode | null, rootB: JsonNode | null): string {
   return change.kind === 'removed'
     ? wildcardPointer(rootA, change.pathA ?? change.path)
     : wildcardPointer(rootB, change.path);
@@ -135,7 +146,7 @@ const DECIMAL = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
  * A number's literal: a JSON number, or a string that holds a plain decimal (XML text and attributes are always
  * strings: `"9.50"`). Null for anything else, and for numbers a double can't hold.
  */
-function numberLiteral(node: JsonNode): string | null {
+export function numberLiteral(node: JsonNode): string | null {
   if (node.type !== 'scalar') {
     return null;
   }

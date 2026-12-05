@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import type { PatternGroup } from '../../core/analyze/patterns.ts';
+import type { ChangeSelection } from '../../core/analyze/patterns.ts';
 import type { TreeChangeKind } from '../../core/diff/tree/diff.ts';
 import type { TreeChangeEntry, TreeChangeFilter } from '../../core/diff/tree/view.ts';
 import type { WorkerClient } from '../../worker/client.ts';
@@ -17,8 +17,8 @@ interface TreeChangesListProps {
   count: number;
   current: number | null;
   onSelect: (number: number) => void;
-  /** a pattern group: only its changes are listed (instead of the kind filter) */
-  group: PatternGroup | null;
+  /** a pattern group or a path (`kind` null): only its changes are listed (instead of the kind filter) */
+  group: ChangeSelection | null;
   onClearGroup: () => void;
 }
 
@@ -135,7 +135,8 @@ export function TreeChangesList({ client, count, current, onSelect, group, onCle
               title="Show all changes again"
               onClick={onClearGroup}
             >
-              {SIGNS[group.kind]} {group.display} <span className="count">{formatNumber(group.count)}</span>{' '}
+              {group.kind ? `${SIGNS[group.kind]} ` : 'at and below '}
+              {group.display} <span className="count">{formatNumber(group.count)}</span>{' '}
               <span aria-hidden="true">✕</span>
               <span className="visually-hidden"> (clear)</span>
             </button>
