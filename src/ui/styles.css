@@ -29,12 +29,13 @@
   /* diff sides as text: A (original) red, B (changed) blue - 4.5:1 on --bg, --surface, --bg-a and --bg-b */
   --changed-a: #b24444;
   --changed-b: #417076;
-  /* line / cell backgrounds; words and values: stronger. The exact colours mixed into the page background, so
-     every shade keeps their hue (light: red 12 % / 30 %, the paler blue 18 % / 40 %; dark: 25 % / 50 %) */
+  /* line / cell backgrounds; words and values: much stronger, so they stand out of their line. The exact colours
+     mixed into the page background, so every shade keeps their hue (light: red 12 % / 50 %, the paler blue
+     18 % / 60 %; dark: red 25 % / 67 %, blue 25 % / 75 % - the words as strong as 4.5:1 for --fg on them allows) */
   --bg-a: #fdebeb;
   --bg-b: #e0eaeb;
-  --word-a: #facece;
-  --word-b: #b9d0d3;
+  --word-a: #f7adad;
+  --word-b: #96b8bd;
   /* the red of charts like the icicle */
   --brand: #ef5b5b;
   /* the wordmark's gradient: its own colours, outside the two (large bold text: 3:1 is enough - #ff0059 3.9:1,
@@ -99,11 +100,11 @@
   --error: #f38787;
   --changed-a: #f38787;
   --changed-b: #85adb3;
-  /* the exact colours at 25 % and 50 % over --bg */
+  /* the exact colours over --bg: lines 25 %, words red 67 % / blue 75 % */
   --bg-a: #573232;
   --bg-b: #2f3d3f;
-  --word-a: #8a4040;
-  --word-b: #3a565a;
+  --word-a: #ac4949;
+  --word-b: #457076;
   --ruler-window: rgba(180, 188, 196, 0.25);
   --hit: #4f4f4f;
   --hit-current: #666666;

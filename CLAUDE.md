@@ -470,7 +470,8 @@ Rules:
   rounded square, drawn as a circle and a stem (no font: fonts in SVG favicons are unreliable).
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
   `--word-b` for changed words and the values in the change tree. They are the exact colours mixed into the page
-  background (light: red 12 % / 30 %, the paler blue 18 % / 40 %; dark: 25 % / 50 %), so they share their hue.
+  background, so they share their hue: lines light red 12 % / blue 18 %, dark 25 %; words light red 50 % / blue
+  60 %, dark red 67 % / blue 75 % - in dark mode as strong as 4.5:1 for `--fg` on them allows.
   `--changed-a` / `--changed-b` / `--accent-text` as text keep 4.5:1 on `--bg`, `--surface` and both change
   backgrounds - check that (axe) when touching any of them.
 - **Buttons** are grey (`--button-bg`; `secondary` and chips outlined) and turn red (`--hover` `#c94c4c`, white
