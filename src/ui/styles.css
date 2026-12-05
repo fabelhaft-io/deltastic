@@ -610,8 +610,12 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   padding-top: 1rem;
 }
 
-/* the imprint's address as a plain block, not in the browser's italics */
-.imprint address {
+/* imprint and privacy policy: lines short enough to read; the address as a plain block, not in italics */
+.legal {
+  max-width: 75ch;
+}
+
+.legal address {
   font-style: normal;
 }
 

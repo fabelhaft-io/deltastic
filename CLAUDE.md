@@ -168,7 +168,7 @@ src/
     handlers.ts         # request type -> core function
     main.ts             # worker entry (started inline, see principle 1)
   ui/                   # React: file input (drag & drop, paste), options, comparison state, pages (#/licenses,
-                        #   #/imprint),
+                        #   #/imprint, #/privacy),
                         #   styles.css (design tokens, see "Design"), examples.ts (the "Try an example" pairs),
                         #   theme.ts (light / dark: the header toggle, else the system)
     brand/              # Wordmark, icons (inline SVG)
@@ -798,9 +798,12 @@ type WorkerMessage =                                  // worker -> UI; every req
   4173). It **publishes** to `ghcr.io/fabelhaft-io/deltastic` (amd64 + arm64; tags `X.Y.Z`, `X.Y`, `latest` for
   non-pre-releases) **only for a `v*` tag** - nothing is published before a release is tagged.
 - Both serve the identical build - see principle 2.
-- The **imprint** (`#/imprint`, `ImprintPage.tsx`, linked in the footer) is the Impressum German law requires
-  (§ 5 DDG): the operator's name, address for service and e-mail, in German. It is part of the build, so a
-  self-hosted image shows it too - whoever hosts a fork publicly replaces it with their own.
+- The **imprint** (`#/imprint`, `ImprintPage.tsx`) and the **privacy policy** (`#/privacy`, `PrivacyPage.tsx`),
+  both linked in the footer and in German, are what German law requires (§ 5 DDG, GDPR Art. 13); both take the
+  operator from `Operator.tsx`. The privacy policy states what the code does - files only in the browser, the
+  colour scheme in `localStorage`, server logs only at the host (GitHub Pages): a new kind of storage, request or
+  third-party content, or another host, needs it updated. Both are part of the build, so a self-hosted image
+  shows them too - whoever hosts a fork publicly replaces them with their own.
 - Before the first release: a new ghcr.io package is **private** - make it public in the package settings after
   the first publish, or `docker run ghcr.io/fabelhaft-io/deltastic` fails for everyone else. On Pages, all project
   sites of `fabelhaft-io` share the origin `fabelhaft-io.github.io` (storage, permissions) and Pages can't send

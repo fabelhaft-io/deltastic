@@ -160,7 +160,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectNoViolations(page);
     });
 
-    for (const route of ['licenses', 'imprint']) {
+    for (const route of ['licenses', 'imprint', 'privacy']) {
       test(`the ${route} page`, async ({ page }) => {
         await page.goto(`./#/${route}`);
         await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible();

@@ -218,3 +218,15 @@ test('the footer links the imprint, with the address and a mail link', async ({ 
   await page.getByRole('link', { name: 'Back to the comparison' }).click();
   await expect(page.getByTestId('welcome')).toBeVisible();
 });
+
+test('the footer links the privacy policy, which names the controller and says what stays in the browser', async ({
+  page,
+}) => {
+  await page.goto('./');
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy', exact: true }).click();
+  await expect(page).toHaveURL(/#\/privacy$/);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('Privacy policy (Datenschutzerklärung)');
+  await expect(page.locator('address')).toContainText('Lucas Brandenburg');
+  await expect(page.getByRole('heading', { name: 'Hosting und Server-Logfiles' })).toBeVisible();
+  await expect(page.getByText('ausschließlich in Ihrem Browser verarbeitet')).toBeVisible();
+});
