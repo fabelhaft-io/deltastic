@@ -187,7 +187,7 @@ e2e/                    # Playwright tests against the production build (privacy
                         #   end); readme.shot.ts makes the README screenshots (npm run screenshots)
 docker/                 # nginx config of the Docker image (Dockerfile in the root)
 docs/screenshots/       # README images, generated
-docs/logo.svg           # the wordmark for the README (public/favicon.svg: a #ff0059 "d" on dark grey)
+docs/logo.svg           # the wordmark for the README (public/favicon.svg: a coral-magenta "d" on dark grey)
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
@@ -501,11 +501,14 @@ Rules:
   (`--link`, only on `--bg` / `--surface`) `#c24a4a` / `#f06a6a`. Shades are the exact colour mixed with black
   (light) or white (dark), so they keep its hue.
 - **Brand**: the only exception to the two colours. The wordmark is "deltastic" in a left-to-right gradient
-  from `#ff0059` (`--wordmark-from`) to blue (`--wordmark-to`, `#1f5fa8` / `#8cbcf5`, reached at 75 %), the user's
-  choice over the palette colours (large bold text, so 3:1 suffices - `#ff0059` has 3.9:1 on white, 4.0:1 on
-  `#242424`); plain `CanvasText` under `forced-colors`; no icon in the header. System fonts only. `docs/logo.svg`
-  is the same wordmark; the favicon (`public/favicon.svg`) a lowercase "d" in `#ff0059` on a dark grey (`#242424`)
-  rounded square, drawn as a circle and a stem (no font: fonts in SVG favicons are unreliable).
+  from coral (`--wordmark-from`, the palette's red: `#ef5b5b` / `#f27474`) to magenta (`--wordmark-to`, `#c0307f` /
+  `#e266ad`), mixed `in oklch` so the middle stays clear (an sRGB declaration before it as the fallback) - the
+  user's choice over the earlier `#ff0059` to blue, whose pink clashed with the coral UI and whose middle went
+  muddy violet. Large bold text, so 3:1 suffices: 3.3:1 / 5.3:1 on white, 5.6:1 / 5.0:1 on `#242424`. Plain
+  `CanvasText` under `forced-colors`; no icon in the header. System fonts only. `docs/logo.svg` is the same
+  wordmark (SVG gradients mix in sRGB, so it has the OKLCH midpoints `#da436e` / `#ed6b90` as an explicit stop);
+  the favicon (`public/favicon.svg`) a lowercase "d" in the dark gradient on a dark grey (`#242424`) rounded
+  square, drawn as a circle and a stem (no font: fonts in SVG favicons are unreliable).
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
   `--word-b` for changed words and the values in the change tree. They are the exact colours mixed into the page
   background, so they share their hue: lines light red 12 % / blue 18 %, dark 25 %; words light red 50 % / blue
