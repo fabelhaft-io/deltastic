@@ -453,9 +453,9 @@ Rules:
   type `--text-xs/s/m/base/l`, radii `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses
   them instead of literal values; dark mode only overrides colours. Dark mode is a dark grey (`--bg` `#242424`,
   `--surface` `#2e2e2e`), not black.
-- **Brand / accent**: the wordmark is "deltastic" with "delta" in `#ff0059` (`--brand`, both modes; large bold
-  text, so 3:1 suffices - it has 3.9:1 on white, 4.0:1 on `#242424`) and "stic" in the side-B blue
-  (`--changed-b`, `#1f5fa8` / `#8cbcf5`), no icon in the header. `#ff0059` is too
+- **Brand / accent**: the wordmark is "deltastic" in a left-to-right gradient from `#ff0059` (`--brand`, both
+  modes; large bold text, so 3:1 suffices - it has 3.9:1 on white, 4.0:1 on `#242424`) to the side-B blue
+  (`--changed-b`, `#1f5fa8` / `#8cbcf5`), plain `CanvasText` under `forced-colors`; no icon in the header. `#ff0059` is too
   light for small text, so the same hue comes in steps: links (`--link`) `#d6004a` / `#ff5c92` - as close to
   `#ff0059` as 4.5:1 on `--bg` and `--surface` allows; `--accent` `#d6004a` / `#ff0059`; `--accent-text` and
   `--changed-a` `#c00043` / `#ff85ad`. System fonts only.

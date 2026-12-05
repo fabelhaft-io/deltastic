@@ -272,16 +272,20 @@ button.link:not(:disabled):hover {
   text-decoration: none;
 }
 
+/* the text cut out of a left-to-right gradient; plain text colour where colours are forced (high contrast) */
 .wordmark {
   letter-spacing: -0.01em;
+  background: linear-gradient(90deg, var(--brand), var(--changed-b));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
-.wordmark .delta {
-  color: var(--brand);
-}
-
-.wordmark .stic {
-  color: var(--changed-b);
+@media (forced-colors: active) {
+  .wordmark {
+    background: none;
+    color: CanvasText;
+  }
 }
 
 .tagline {
