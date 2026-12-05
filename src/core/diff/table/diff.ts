@@ -109,6 +109,7 @@ export function matchColumns(a: Table, b: Table, options: TableDiffOptions): Tab
     a: ia,
     b: ib,
     state: ia < 0 ? 'added' : ib < 0 ? 'removed' : 'same',
+    // an ignored column doesn't count, also not as added or removed
     ignored: ignored.has(name),
     key: keys.has(name) && ia >= 0 && ib >= 0,
     changed: 0,
@@ -156,6 +157,7 @@ export async function diffTables(a: Table, b: Table, options: TableDiffOptions, 
   const normalize = normalizer(options);
   // the merged columns compared cell by cell: on both sides, not ignored
   const compared = columns.flatMap((column, index) => (column.state === 'same' && !column.ignored ? [index] : []));
+  const reach = comparedReach(columns, compared);
   const keyColumns = options.keyColumns.filter((name) => columns.some((column) => column.key && column.name === name));
   const unknownKeys = options.keyColumns.filter((name) => !keyColumns.includes(name));
 
@@ -171,8 +173,8 @@ export async function diffTables(a: Table, b: Table, options: TableDiffOptions, 
     rowsAdded: 0,
     rowsRemoved: 0,
     cellsChanged: 0,
-    columnsAdded: columns.filter((column) => column.state === 'added').length,
-    columnsRemoved: columns.filter((column) => column.state === 'removed').length,
+    columnsAdded: columns.filter((column) => column.state === 'added' && !column.ignored).length,
+    columnsRemoved: columns.filter((column) => column.state === 'removed' && !column.ignored).length,
   };
 
   const emit = (ia: number, ib: number) => {
@@ -191,8 +193,15 @@ export async function diffTables(a: Table, b: Table, options: TableDiffOptions, 
     }
     const x = a.rows[ia];
     const y = b.rows[ib];
+    const lengthA = x?.length ?? 0;
+    const lengthB = y?.length ?? 0;
     let changed = 0;
-    for (const index of compared) {
+    for (let k = 0; k < compared.length; k++) {
+      if ((reach.a[k] as number) >= lengthA && (reach.b[k] as number) >= lengthB) {
+        // the remaining columns lie past the end of both rows: empty on both sides
+        break;
+      }
+      const index = compared[k] as number;
       const column = columns[index] as TableColumn;
       if (normalize(cellOf(x, column.a)) !== normalize(cellOf(y, column.b))) {
         cellColumns.push(index);
@@ -215,7 +224,7 @@ export async function diffTables(a: Table, b: Table, options: TableDiffOptions, 
       keyIndices.map((index) => normalize(cellOf(row, (columns[index] as TableColumn)[side]))).join('\u0000');
     await matchByKey(a, b, keyOf, emit, duplicateKeys, ctx);
   } else {
-    exact = await matchByPosition(a, b, columns, compared, normalize, emit, ctx);
+    exact = await matchByPosition(a, b, columns, compared, reach, normalize, emit, ctx);
   }
   cellStart.push(cellColumns.length);
 
@@ -234,18 +243,53 @@ export async function diffTables(a: Table, b: Table, options: TableDiffOptions, 
   };
 }
 
-/** A row's hash over the compared columns (normalized). */
+/**
+ * Per position in `compared`: the smallest index in A / B of this and all later compared columns. Once a row is
+ * shorter than that, the remaining columns are empty on that side - so a single value far right (which makes the
+ * table thousands of columns wide) doesn't make every row cost thousands of comparisons.
+ */
+interface ComparedReach {
+  a: Int32Array;
+  b: Int32Array;
+}
+
+function comparedReach(columns: TableColumn[], compared: number[]): ComparedReach {
+  const a = new Int32Array(compared.length);
+  const b = new Int32Array(compared.length);
+  let minA = 0x7fffffff;
+  let minB = 0x7fffffff;
+  for (let k = compared.length - 1; k >= 0; k--) {
+    const column = columns[compared[k] as number] as TableColumn;
+    minA = Math.min(minA, column.a);
+    minB = Math.min(minB, column.b);
+    a[k] = minA;
+    b[k] = minB;
+  }
+  return { a, b };
+}
+
+/**
+ * A row's hash over the compared columns (normalized). Empty cells don't count (each value is hashed with its
+ * column), so the cells past the end of the row aren't visited.
+ */
 function rowHash(
   row: readonly string[] | undefined,
   side: 'a' | 'b',
   columns: TableColumn[],
   compared: number[],
+  reach: Int32Array,
   normalize: (value: string) => string,
 ): number {
   let h1 = 0x2545f491;
   let h2 = 0x6c078965;
-  for (const index of compared) {
-    const [x, y] = hashString(normalize(cellOf(row, (columns[index] as TableColumn)[side])), index);
+  const length = row?.length ?? 0;
+  for (let k = 0; k < compared.length && (reach[k] as number) < length; k++) {
+    const index = compared[k] as number;
+    const value = normalize(cellOf(row, (columns[index] as TableColumn)[side]));
+    if (value === '') {
+      continue;
+    }
+    const [x, y] = hashString(value, index);
     h1 = Math.imul(h1 ^ x, 0x01000193) + 0x9e3779b9;
     h2 = Math.imul(h2 ^ y, 0x5bd1e995) ^ (h2 >>> 13);
   }
@@ -258,6 +302,7 @@ async function matchByPosition(
   b: Table,
   columns: TableColumn[],
   compared: number[],
+  reach: ComparedReach,
   normalize: (value: string) => string,
   emit: (ia: number, ib: number) => void,
   ctx: TaskContext,
@@ -274,13 +319,13 @@ async function matchByPosition(
   const idsA = new Int32Array(a.rows.length);
   const idsB = new Int32Array(b.rows.length);
   for (let i = 0; i < a.rows.length; i++) {
-    idsA[i] = intern(rowHash(a.rows[i], 'a', columns, compared, normalize));
+    idsA[i] = intern(rowHash(a.rows[i], 'a', columns, compared, reach.a, normalize));
     if (i % CHECK_EVERY === 0) {
       await ctx.checkpoint();
     }
   }
   for (let i = 0; i < b.rows.length; i++) {
-    idsB[i] = intern(rowHash(b.rows[i], 'b', columns, compared, normalize));
+    idsB[i] = intern(rowHash(b.rows[i], 'b', columns, compared, reach.b, normalize));
     if (i % CHECK_EVERY === 0) {
       await ctx.checkpoint();
     }

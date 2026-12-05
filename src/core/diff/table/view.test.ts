@@ -53,6 +53,22 @@ describe('table view', () => {
     expect(table.locate(4)).toEqual({ merged: 1, column: -1 });
   });
 
+  it('leaves an ignored added or removed column out of the changes and shows its cells as ignored', async () => {
+    const { view: table } = await view('id,old,v\n1,x,a', 'id,v,new\n1,b,y', { ignoreColumns: ['old', 'new'] });
+    expect(table.diff.columns.map((column) => column.name)).toEqual(['id', 'old', 'v', 'new']);
+    expect(table.changeCount).toBe(1);
+    expect(table.counts()).toEqual({ changed: 1, added: 0, removed: 0 });
+    expect(table.columns().map((column) => column.change)).toEqual([null, null, null, null]);
+    const [row] = table.layout(false, new Set()).rows(0, 1, [0, 1, 2, 3]);
+    expect(row?.kind === 'row' && row.cells.map((cell) => cell.state)).toEqual([
+      CELL.SAME,
+      CELL.IGNORED,
+      CELL.CHANGED,
+      CELL.IGNORED,
+    ]);
+    expect(analyzeTablePatterns(table).groups.map((group) => group.display)).toEqual(['v']);
+  });
+
   it('folds unchanged rows except one around each change, and shows cell states', async () => {
     const changed = ROWS.map((row) => [...row]);
     (changed[10] as string[])[2] = '99.00';

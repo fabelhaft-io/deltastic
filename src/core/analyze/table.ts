@@ -162,7 +162,32 @@ const NUMBER = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const BOOLEAN = /^(?:true|false|yes|no)$/i;
 
-function sideStats(rows: readonly (readonly string[])[], index: number): ColumnSide {
+/**
+ * The row indices, longest rows first (stable, a counting sort by length): the rows that reach column `index` are a
+ * prefix - so a single value far right (a table thousands of columns wide) doesn't make every column visit every row.
+ */
+function longestFirst(rows: readonly (readonly string[])[]): Int32Array {
+  let width = 0;
+  for (const row of rows) {
+    width = Math.max(width, row.length);
+  }
+  const start = new Int32Array(width + 2);
+  for (const row of rows) {
+    start[width - row.length + 1] = (start[width - row.length + 1] as number) + 1;
+  }
+  for (let i = 1; i < start.length; i++) {
+    start[i] = (start[i] as number) + (start[i - 1] as number);
+  }
+  const order = new Int32Array(rows.length);
+  rows.forEach((row, i) => {
+    const key = width - row.length;
+    order[start[key] as number] = i;
+    start[key] = (start[key] as number) + 1;
+  });
+  return order;
+}
+
+function sideStats(rows: readonly (readonly string[])[], order: Int32Array, index: number): ColumnSide {
   if (index < 0) {
     return {
       present: false,
@@ -185,9 +210,17 @@ function sideStats(rows: readonly (readonly string[])[], index: number): ColumnS
   let maxNumber = -Infinity;
   let minNumberText: string | null = null;
   let maxNumberText: string | null = null;
+  // rows are visited longest first: among equal numbers written differently (`1`, `1.0`) the first row's wins
+  let minNumberRow = -1;
+  let maxNumberRow = -1;
   let minDate: string | null = null;
   let maxDate: string | null = null;
-  for (const row of rows) {
+  for (const i of order) {
+    const row = rows[i];
+    if (index >= (row?.length ?? 0)) {
+      // this row and all later ones are too short for the column
+      break;
+    }
     const value = cellOf(row, index).trim();
     if (value === '') {
       continue;
@@ -200,13 +233,15 @@ function sideStats(rows: readonly (readonly string[])[], index: number): ColumnS
     if (NUMBER.test(value)) {
       numbers++;
       const n = Number(value);
-      if (n < minNumber) {
+      if (n < minNumber || (n === minNumber && i < minNumberRow)) {
         minNumber = n;
         minNumberText = value;
+        minNumberRow = i;
       }
-      if (n > maxNumber) {
+      if (n > maxNumber || (n === maxNumber && i < maxNumberRow)) {
         maxNumber = n;
         maxNumberText = value;
+        maxNumberRow = i;
       }
     } else if (ISO_DATE.test(value)) {
       dates++;
@@ -239,6 +274,8 @@ function sideStats(rows: readonly (readonly string[])[], index: number): ColumnS
 export function columnStats(view: TableView): ColumnStats[] {
   const { diff, a, b } = view;
   const changed = new Array<number>(diff.columns.length).fill(0);
+  const orderA = longestFirst(a.rows);
+  const orderB = longestFirst(b.rows);
   for (const column of diff.cellColumns) {
     changed[column] = (changed[column] as number) + 1;
   }
@@ -249,7 +286,7 @@ export function columnStats(view: TableView): ColumnStats[] {
     key: column.key,
     ignored: column.ignored,
     changed: changed[index] as number,
-    a: sideStats(a.rows, column.a),
-    b: sideStats(b.rows, column.b),
+    a: sideStats(a.rows, orderA, column.a),
+    b: sideStats(b.rows, orderB, column.b),
   }));
 }

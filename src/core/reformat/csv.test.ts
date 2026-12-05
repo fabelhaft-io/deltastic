@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignLines, createCsvFormatter, detectDelimiter, scanCsv, type CsvOptions } from './csv.ts';
+import { alignLines, createCsvFormatter, CsvTokenizer, detectDelimiter, scanCsv, type CsvOptions } from './csv.ts';
 import { ReformatError } from './output.ts';
 
 function format(text: string, options: Partial<CsvOptions> = {}, chunk = 0) {
@@ -41,6 +41,22 @@ describe('CSV records', () => {
   it('is lenient like spreadsheet programs', () => {
     // a quote inside an unquoted field is text; text after a closing quote is kept
     expect(lines('5" screen,"a"b\n')).toEqual(['"5"" screen",ab']);
+  });
+
+  it('counts lines alike however a CRLF inside quotes is split into chunks', () => {
+    const text = 'a\r\n"x\r\ny\rz"\r\nb\r\n';
+    const recordLines = (chunk: number) => {
+      const found: number[] = [];
+      const tokenizer = new CsvTokenizer(',', (_, line) => found.push(line));
+      for (let i = 0; i < text.length; i += chunk) {
+        tokenizer.push(text.slice(i, i + chunk));
+      }
+      tokenizer.end();
+      return found;
+    };
+    for (const chunk of [text.length, 1, 2, 3, 4, 5]) {
+      expect(recordLines(chunk), `chunk ${chunk}`).toEqual([1, 2, 5]);
+    }
   });
 
   it('does not depend on how the input is split into chunks', () => {
@@ -94,6 +110,11 @@ describe('CSV layouts', () => {
       'column 1: 2',
       '    column 2: Bob',
     ]);
+  });
+
+  it('takes a first row starting with a date or time for data', () => {
+    expect(lines('2024-03-31,Anna\n2024-04-01,Bob\n', { layout: 'fields' })[0]).toBe('column 1: 2024-03-31');
+    expect(lines('8:15 PM,Anna\n', { layout: 'fields' })[0]).toBe('column 1: 8:15 PM');
   });
 });
 

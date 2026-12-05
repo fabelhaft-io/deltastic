@@ -202,4 +202,34 @@ describe('column statistics', () => {
     expect(byName.get('name')).toMatchObject({ a: { type: 'text', min: null }, key: false });
     expect(byName.get('id')?.key).toBe(true);
   });
+
+  it('visits only the rows that reach a column, keeping the first of equal numbers', async () => {
+    let reads = 0;
+    // rows that count reads of cells past their end
+    const counting = (cells: string[]) =>
+      new Proxy(cells, {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && /^\d+$/.test(key) && Number(key) >= target.length) {
+            reads++;
+          }
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+    const wide = Array.from({ length: 2000 }, (_, i) => (i === 0 ? '1.0' : i === 1999 ? 'far' : ''));
+    const rows = [wide, ...Array.from({ length: 100 }, (_, i) => [i % 2 === 0 ? '1' : '2', 'x'])];
+    const table = {
+      columns: Array.from({ length: 2000 }, (_, i) => `c${i}`),
+      header: true,
+      rows: rows.map(counting),
+      lines: Int32Array.from(rows, (_, i) => i + 2),
+      unit: 'row' as const,
+    };
+    const diff = await diffTables(table, table, DEFAULT_TABLE_DIFF_OPTIONS, immediateContext());
+    reads = 0;
+    const stats = columnStats(new TableView(diff, table, table));
+    expect(reads).toBeLessThan(1000);
+    expect(stats[0]?.a).toMatchObject({ filled: 101, type: 'number', min: '1.0', max: '2' });
+    expect(stats[1]?.a).toMatchObject({ filled: 100, distinct: 1 });
+    expect(stats[1999]?.a).toMatchObject({ filled: 1, type: 'text' });
+  });
 });

@@ -77,7 +77,7 @@ export class TableView {
   readonly diff: TableDiff;
   readonly a: Table;
   readonly b: Table;
-  /** merged indices of added / removed columns: changes 1 .. columnChanges.length */
+  /** merged indices of added / removed columns (not ignored ones): changes 1 .. columnChanges.length */
   private readonly columnChanges: number[];
   /** per merged row: the number of changes before it (changes of row r: prefix[r] + 1 .. prefix[r + 1]) */
   private readonly prefix: Int32Array;
@@ -90,7 +90,9 @@ export class TableView {
     this.diff = diff;
     this.a = a;
     this.b = b;
-    this.columnChanges = diff.columns.flatMap((column, index) => (column.state === 'same' ? [] : [index]));
+    this.columnChanges = diff.columns.flatMap((column, index) =>
+      column.state === 'same' || column.ignored ? [] : [index],
+    );
     const rows = diff.state.length;
     this.prefix = new Int32Array(rows + 1);
     let count = this.columnChanges.length;
@@ -308,6 +310,10 @@ export class TableView {
       const column = diff.columns[index];
       if (!column) {
         return { value: '', state: CELL.SAME };
+      }
+      if (column.ignored && column.state !== 'same' && state !== ROW.ADDED && state !== ROW.REMOVED) {
+        // an added / removed column that is ignored doesn't count as a change
+        return { value: cut(column.b >= 0 ? cellOf(rowB, column.b) : cellOf(rowA, column.a)), state: CELL.IGNORED };
       }
       if (state === ROW.ADDED || column.state === 'added') {
         return { value: column.b >= 0 ? cut(cellOf(rowB, column.b)) : '', state: CELL.ADDED };

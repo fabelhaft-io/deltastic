@@ -178,41 +178,101 @@ async function relationships(
 
 // --- dates ------------------------------------------------------------------------------------------------------
 
-/** Built-in number formats that show dates / times. */
+/** Built-in number formats that show dates / times, and those of them that show only a time. */
 const BUILTIN_DATES = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
+const BUILTIN_TIMES = new Set([18, 19, 20, 21, 45, 46, 47]);
 
-/** Whether a number format code shows a date or time (d, m, y, h, s outside quotes, escapes and [colours]). */
-export function isDateFormat(code: string): boolean {
-  const plain = code
+/** A number format's code without quoted text, escapes and `[colours]` (elapsed `[h]` / `[mm]` / `[ss]` -> `h`). */
+const formatLetters = (code: string) =>
+  code
     .replace(/"[^"]*"/g, '')
     .replace(/\\./g, '')
     .replace(/\[(?:h+|m+|s+)\]/gi, 'h')
     .replace(/\[[^\]]*\]/g, '');
+
+/** Whether a number format code shows a date or time (d, m, y, h, s outside quotes, escapes and [colours]). */
+export function isDateFormat(code: string): boolean {
+  const plain = formatLetters(code);
   return /[dmyhs]/i.test(plain) && !/^general$/i.test(plain.trim());
 }
 
-const DAY_MS = 86_400_000;
-/** Day 0 of the 1900 system is 1899-12-30 (Excel counts the non-existent 1900-02-29). */
-const EPOCH_1900 = Date.UTC(1899, 11, 30);
-const EPOCH_1904 = Date.UTC(1904, 0, 1);
-
-/** An Excel serial date as ISO: `2024-03-31`, `2024-03-31T08:30:00`, or a time of day `08:30:00`. */
-export function serialToIso(serial: number, date1904: boolean): string {
-  const ms = Math.round((serial * DAY_MS) / 1000) * 1000;
-  const date = new Date((date1904 ? EPOCH_1904 : EPOCH_1900) + ms);
-  const iso = date.toISOString();
-  const day = iso.slice(0, 10);
-  const time = iso.slice(11, 19);
-  if (ms % DAY_MS === 0) {
-    return day;
-  }
-  return Math.abs(serial) < 1 ? time : `${day}T${time}`;
+/** Whether a date format code shows only a time of day (`h:mm`, `[h]:mm:ss`, `mm:ss`): no day or year. */
+export function isTimeFormat(code: string): boolean {
+  const plain = formatLetters(code);
+  return isDateFormat(code) && /[hs]/i.test(plain) && !/[dy]/i.test(plain);
 }
+
+/** How a cell style shows numbers: as a date (or date and time), as a time of day, or as a number (`null`). */
+export type DateStyle = 'date' | 'time' | null;
+
+const DAY_SECONDS = 86_400;
+const DAY_MS = DAY_SECONDS * 1000;
+/** Day 0 of the 1900 system for serials from 61 (1900-03-01) on: Excel counts the non-existent 1900-02-29 (60). */
+const EPOCH_1900 = Date.UTC(1899, 11, 30);
+/** Day 0 for serials below 60, before Excel's fictitious leap day: 1 is 1900-01-01. */
+const EPOCH_1900_EARLY = Date.UTC(1899, 11, 31);
+const EPOCH_1904 = Date.UTC(1904, 0, 1);
+/** 9999-12-31, the last day Excel shows, in the 1900 system (the 1904 system counts 1,462 days less). */
+const MAX_SERIAL_1900 = 2_958_465;
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * An Excel serial date as ISO: `2024-03-31`, `2024-03-31T08:30:00`, or a time of day `08:30:00` (a serial below 1,
+ * also 0 in a `time` format; a time that rounds up to midnight is `24:00:00`). Serial 60 of the 1900 system is the
+ * day Excel invented, shown as Excel shows it: `1900-02-29`. Null for what Excel can't show as a date - negative,
+ * not finite, or after 9999-12-31 - so the caller keeps the number.
+ */
+export function serialToIso(serial: number, date1904: boolean, timeOnly = false): string | null {
+  const maxDay = date1904 ? MAX_SERIAL_1900 - 1462 : MAX_SERIAL_1900;
+  if (!Number.isFinite(serial) || serial < 0 || serial >= maxDay + 1) {
+    return null;
+  }
+  const seconds = Math.round(serial * DAY_SECONDS);
+  const ofDay = (s: number) => `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}`;
+  if (serial < 1 && (serial > 0 || timeOnly)) {
+    return ofDay(seconds);
+  }
+  const days = Math.floor(seconds / DAY_SECONDS);
+  const rest = seconds - days * DAY_SECONDS;
+  if (days > maxDay) {
+    return null;
+  }
+  let day: string;
+  if (date1904) {
+    day = new Date(EPOCH_1904 + days * DAY_MS).toISOString().slice(0, 10);
+  } else if (days === 60) {
+    day = '1900-02-29';
+  } else {
+    day = new Date((days < 60 ? EPOCH_1900_EARLY : EPOCH_1900) + days * DAY_MS).toISOString().slice(0, 10);
+  }
+  return rest === 0 ? day : `${day}T${ofDay(rest)}`;
+}
+
+// --- strings ----------------------------------------------------------------------------------------------------
+
+/**
+ * Decodes Excel's escapes of characters XML can't hold (`_x000D_` is a CR, `_x0009_` a tab); `_x005F_` is a literal
+ * `_`, so `_x005F_x000D_` stays the text `_x000D_`.
+ */
+export function decodeEscapes(text: string): string {
+  return text.includes('_x')
+    ? text.replace(/_x([0-9A-Fa-f]{4})_/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    : text;
+}
+
+/**
+ * What an empty cell before a value costs (a slot in the row's array), counted against the unpack budget: a value
+ * far right (`XFD1`) pads its row with 16,383 empty cells that the file doesn't hold.
+ */
+const PADDING_BYTES = 8;
 
 // --- formulas ---------------------------------------------------------------------------------------------------
 
-// a cell reference, also one to another sheet (`Sheet2!D4` shifts as well); not inside names, numbers or quoted names
-const REFERENCE = /(^|[^A-Za-z0-9_.$'"])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![A-Za-z0-9_(])/g;
+// a cell reference (`D4`), a whole-column (`A:C`) or a whole-row range (`2:5`), also into another sheet
+// (`Sheet2!D4` shifts as well); not inside names, numbers or quoted names
+const REFERENCE =
+  /(^|[^A-Za-z0-9_.$'"])(?:(\$?)([A-Z]{1,3})(\$?)(\d+)|(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})|(\$?)(\d+):(\$?)(\d+))(?![A-Za-z0-9_(])/g;
 
 function columnIndex(letters: string): number {
   let index = 0;
@@ -230,17 +290,29 @@ function columnLetters(index: number): string {
   return letters;
 }
 
-/** A shared formula moved by `rows` / `columns`: relative references shift, `$` ones stay; strings untouched. */
+/**
+ * A shared formula moved by `rows` / `columns`: relative references shift, `$` ones stay - cells, whole columns
+ * (`A:A`) and whole rows (`2:2`); strings untouched.
+ */
 export function shiftFormula(formula: string, rows: number, columns: number): string {
+  const column = (absolute: string, letters: string) =>
+    `${absolute}${absolute ? letters : columnLetters(columnIndex(letters) + columns)}`;
+  const row = (absolute: string, digits: string) => `${absolute}${absolute ? digits : String(Number(digits) + rows)}`;
   return formula
     .split(/("(?:[^"]|"")*")/)
     .map((part, i) =>
       i % 2 === 1
         ? part
-        : part.replace(REFERENCE, (_, before: string, colAbs: string, letters: string, rowAbs: string, row: string) => {
-            const column = colAbs ? letters : columnLetters(columnIndex(letters) + columns);
-            const line = rowAbs ? row : String(Number(row) + rows);
-            return `${before}${colAbs}${column}${rowAbs}${line}`;
+        : part.replace(REFERENCE, (...match: Array<string | undefined>) => {
+            const [, before, cAbs, cLetters, cRowAbs, cRow, fromAbs, from, toAbs, to, rFromAbs, rFrom, rToAbs, rTo] =
+              match;
+            if (cLetters !== undefined) {
+              return `${before}${column(cAbs ?? '', cLetters)}${row(cRowAbs ?? '', cRow ?? '')}`;
+            }
+            if (from !== undefined) {
+              return `${before}${column(fromAbs ?? '', from)}:${column(toAbs ?? '', to ?? '')}`;
+            }
+            return `${before}${row(rFromAbs ?? '', rFrom ?? '')}:${row(rToAbs ?? '', rTo ?? '')}`;
           }),
     )
     .join('');
@@ -335,7 +407,7 @@ async function sharedStrings(
     },
     end(name) {
       if (name === 'si') {
-        strings.push((parts ?? []).join(''));
+        strings.push(decodeEscapes((parts ?? []).join('')));
         parts = null;
       } else if (name === 'rPh') {
         phonetic--;
@@ -352,28 +424,29 @@ async function sharedStrings(
   return strings;
 }
 
-/** Per cell style index (`s`): whether its number format shows a date. */
+/** Per cell style index (`s`): whether its number format shows a date, a time of day, or neither. */
 async function dateStylesOf(
   blob: Blob,
   entry: ZipEntry | undefined,
   budget: UnpackBudget,
   ctx: TaskContext,
-): Promise<boolean[]> {
-  const styles: boolean[] = [];
+): Promise<DateStyle[]> {
+  const styles: DateStyle[] = [];
   if (!entry) {
     return styles;
   }
-  const custom = new Map<number, boolean>();
+  const custom = new Map<number, DateStyle>();
   let inCellXfs = false;
   await parsePart(blob, entry, budget, ctx, {
     start(name, attributes) {
       if (name === 'numFmt' && attributes.numFmtId !== undefined) {
-        custom.set(Number(attributes.numFmtId), isDateFormat(attributes.formatCode ?? ''));
+        const code = attributes.formatCode ?? '';
+        custom.set(Number(attributes.numFmtId), isTimeFormat(code) ? 'time' : isDateFormat(code) ? 'date' : null);
       } else if (name === 'cellXfs') {
         inCellXfs = true;
       } else if (name === 'xf' && inCellXfs) {
         const id = Number(attributes.numFmtId ?? 0);
-        styles.push(custom.get(id) ?? BUILTIN_DATES.has(id));
+        styles.push(custom.get(id) ?? (BUILTIN_TIMES.has(id) ? 'time' : BUILTIN_DATES.has(id) ? 'date' : null));
       }
     },
     end(name) {
@@ -387,7 +460,7 @@ async function dateStylesOf(
 
 interface SheetContext extends WorkbookSettings {
   strings: string[];
-  dateStyles: boolean[];
+  dateStyles: DateStyle[];
   date1904: boolean;
 }
 
@@ -413,15 +486,18 @@ async function readSheet(
   let sharedFormula: { si: string; master: boolean } | null = null;
   let collecting: 'v' | 'f' | 't' | null = null;
   let inline: string[] = [];
+  let phonetic = 0;
   const masters = new Map<string, { formula: string; row: number; column: number }>();
   // dates repeat: converted once per value
   const dates = new Map<string, string>();
-  const dateOf = (raw: string) => {
-    let iso = dates.get(raw);
+  const dateOf = (raw: string, style: DateStyle) => {
+    const cacheKey = style === 'time' ? `t${raw}` : raw;
+    let iso = dates.get(cacheKey);
     if (iso === undefined) {
-      iso = serialToIso(Number(raw), context.date1904);
+      // a number Excel can't show as a date (negative, too large) stays a number
+      iso = serialToIso(Number(raw), context.date1904, style === 'time') ?? raw;
       if (dates.size < 100_000) {
-        dates.set(raw, iso);
+        dates.set(cacheKey, iso);
       }
     }
     return iso;
@@ -447,7 +523,7 @@ async function readSheet(
           text = context.strings[Number(raw)] ?? '';
           break;
         case 'inlineStr':
-          text = inline.join('');
+          text = decodeEscapes(inline.join(''));
           break;
         case 'b':
           text = raw === '1' ? 'TRUE' : raw === '0' ? 'FALSE' : raw;
@@ -457,11 +533,21 @@ async function readSheet(
         case 'd':
           text = raw;
           break;
-        default:
-          text = raw !== '' && context.dateStyles[style] && Number.isFinite(Number(raw)) ? dateOf(raw) : raw;
+        default: {
+          const dateStyle = context.dateStyles[style] ?? null;
+          text = raw !== '' && dateStyle !== null && Number.isFinite(Number(raw)) ? dateOf(raw, dateStyle) : raw;
+        }
       }
     }
     if (text !== '') {
+      // the empty cells before it cost memory although the file doesn't hold them (one value in XFD1)
+      const gap = column - row.length;
+      if (gap > 0) {
+        budget.remaining -= gap * PADDING_BYTES;
+        if (budget.remaining < 0) {
+          throw new UnpackLimitError();
+        }
+      }
       while (row.length < column) {
         row.push('');
       }
@@ -486,6 +572,7 @@ async function readSheet(
           formula = null;
           sharedFormula = null;
           inline = [];
+          phonetic = 0;
           break;
         }
         case 'v':
@@ -499,12 +586,18 @@ async function readSheet(
           }
           break;
         case 't':
-          collecting = 't';
+          // the reading of a phonetic run (`<rPh>`) isn't part of the value, as in shared strings
+          collecting = phonetic === 0 ? 't' : null;
+          break;
+        case 'rPh':
+          phonetic++;
           break;
       }
     },
     end(element) {
-      if (element === 'v' || element === 'f' || element === 't') {
+      if (element === 'rPh') {
+        phonetic--;
+      } else if (element === 'v' || element === 'f' || element === 't') {
         collecting = null;
       } else if (element === 'c') {
         finishCell();

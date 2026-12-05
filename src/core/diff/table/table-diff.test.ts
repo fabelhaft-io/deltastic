@@ -54,6 +54,30 @@ describe('CSV as a table', () => {
     expect(forced.rows.length).toBe(2);
     expect(parseCsvTable('1;2\n3;4', ';', 'yes').columns).toEqual(['1', '2']);
   });
+
+  it('takes a first row of dates or times for data, not for column names', () => {
+    for (const first of ['2024-03-31,Berlin,toys', '1/2/2024,Berlin,toys', '12:30,Berlin,toys', '31-Mar-2024,a,b']) {
+      const table = parseCsvTable(`${first}\n2024-04-01,Hamburg,games\n`);
+      expect(table.header, first).toBe(false);
+      expect(table.rows.length).toBe(2);
+    }
+    expect(parseCsvTable('date,city\n2024-03-31,Berlin').header).toBe(true);
+  });
+
+  it('reads a line break inside quotes alike whether it is CRLF, CR or LF', async () => {
+    const crlf = parseCsvTable('id,note\r\n1,"x\r\ny"\r\n');
+    const cr = parseCsvTable('id,note\r1,"x\ry"\r');
+    const lf = parseCsvTable('id,note\n1,"x\ny"\n');
+    expect(crlf.rows).toEqual([['1', 'x\ny']]);
+    expect(cr.rows).toEqual(lf.rows);
+    const result = await diffTables(crlf, lf, DEFAULT_TABLE_DIFF_OPTIONS, immediateContext());
+    expect(result.stats.cellsChanged).toBe(0);
+  });
+
+  it('counts a lone CR inside quotes as a line', () => {
+    const table = parseCsvTable('a,b\r"x\ry",1\rz,2\r"p\r\nq",3\rlast,4', ',', 'no');
+    expect([...table.lines]).toEqual([1, 2, 4, 5, 7]);
+  });
 });
 
 describe('table diff', () => {
@@ -96,6 +120,53 @@ describe('table diff', () => {
     const quiet = await diff(a, b, { ignoreColumns: ['updated'], ignoreCase: true, trimWhitespace: true });
     expect(describe_(quiet)).toEqual([]);
     expect(quiet.columns.find((column) => column.name === 'updated')?.ignored).toBe(true);
+  });
+
+  it('does not count an ignored column that was added or removed', async () => {
+    const result = await diff('id,old\n1,x', 'id,new\n1,y', { ignoreColumns: ['old', 'new'] });
+    expect(result.stats).toMatchObject({ columnsAdded: 0, columnsRemoved: 0, cellsChanged: 0 });
+    const counted = await diff('id,old\n1,x', 'id,new\n1,y', { ignoreColumns: ['old'] });
+    expect(counted.stats).toMatchObject({ columnsAdded: 1, columnsRemoved: 0 });
+  });
+
+  it('compares and hashes rows only as far as they reach, also with re-ordered columns', async () => {
+    const columns = Array.from({ length: 3000 }, (_, i) => `c${i}`);
+    let reads = 0;
+    // a row that counts reads of cells past its end
+    const counting = (cells: string[]) =>
+      new Proxy(cells, {
+        get(target, key, receiver) {
+          if (typeof key === 'string' && /^\d+$/.test(key) && Number(key) >= target.length) {
+            reads++;
+          }
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      });
+    const table = (names: string[], rows: string[][]) => ({
+      columns: names,
+      header: true,
+      rows: rows.map(counting),
+      lines: Int32Array.from(rows, (_, i) => i + 2),
+      unit: 'line' as const,
+    });
+    const rows = Array.from({ length: 50 }, (_, i) => [String(i), 'a', i === 7 ? 'changed' : 'b']);
+    const a = table(
+      columns,
+      rows.map((row) => [row[0] as string, 'a', 'b']),
+    );
+    const result = await diffTables(a, table(columns, rows), DEFAULT_TABLE_DIFF_OPTIONS, immediateContext());
+    expect(result.stats).toMatchObject({ rowsChanged: 1, cellsChanged: 1 });
+    expect(reads).toBeLessThan(500);
+
+    // B with the first two columns swapped: equal rows still align, a trailing empty cell doesn't count
+    const swapped = [columns[1] as string, columns[0] as string, ...columns.slice(2)];
+    const b = table(swapped, [
+      ['a', '0', 'b', ''],
+      ...rows.slice(1).map((row) => [row[1], row[0], row[2]] as string[]),
+    ]);
+    const moved = await diffTables(a, b, DEFAULT_TABLE_DIFF_OPTIONS, immediateContext());
+    expect(moved.stats).toMatchObject({ rowsChanged: 1, cellsChanged: 1, rowsAdded: 0, rowsRemoved: 0 });
+    expect(moved.exact).toBe(true);
   });
 
   it('places removed rows near their place, pairs repeated keys in order and reports unknown key columns', async () => {

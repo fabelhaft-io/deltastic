@@ -50,6 +50,8 @@ export class CsvTokenizer {
   private state: FieldState = FieldState.Start;
   /** the previous chunk ended with CR: a LF at the start of the next one belongs to it */
   private skipLF = false;
+  /** the previous chunk ended with CR inside a quoted field (the line was counted at the CR) */
+  private quotedCR = false;
   private parts: string[] = [];
   private record: string[] = [];
   private recordLine = 1;
@@ -71,6 +73,8 @@ export class CsvTokenizer {
     const delimiter = this.delimiter;
     let start = 0;
     let i = 0;
+    const quotedCR = this.quotedCR;
+    this.quotedCR = false;
     if (this.skipLF) {
       this.skipLF = false;
       if (chunk.charCodeAt(0) === LF) {
@@ -114,8 +118,15 @@ export class CsvTokenizer {
           if (c === QUOTE) {
             this.parts.push(chunk.slice(start, i));
             this.state = FieldState.QuoteSeen;
-          } else if (c === LF) {
+          } else if (c === CR) {
+            // a line break of its own, or the start of CRLF (counted once, here)
             this.newline(i + 1);
+          } else if (c === LF) {
+            if (i > 0 ? chunk.charCodeAt(i - 1) === CR : quotedCR) {
+              this.lineStart = this.consumed + i + 1;
+            } else {
+              this.newline(i + 1);
+            }
           }
           i++;
           break;
@@ -144,6 +155,7 @@ export class CsvTokenizer {
     if (this.state === FieldState.Unquoted || this.state === FieldState.Quoted) {
       this.parts.push(chunk.slice(start));
     }
+    this.quotedCR = n === 0 ? quotedCR : this.state === FieldState.Quoted && chunk.charCodeAt(n - 1) === CR;
     this.consumed += n;
   }
 
@@ -287,12 +299,30 @@ export class CsvFormatter implements TextSink {
   }
 }
 
-/** Column names, not data: all non-empty, all different, none a number. */
+const NUMBER_LIKE = /^[-+]?[\d.,\s%$€£]+$/;
+// year first (`2024-03-31`, `2024/3/31`), day or month first (`31.03.2024`, `1/2/24`), a month name (`31-Mar-2024`)
+const DATE = [
+  String.raw`\d{4}[-/.]\d{1,2}[-/.]\d{1,2}`,
+  String.raw`\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}`,
+  String.raw`\d{1,2}[-. ][A-Za-z]{3,9}\.?[-. ]\d{2,4}`,
+].join('|');
+const TIME = String.raw`\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:\s*[AaPp]\.?[Mm]\.?)?(?:Z|[+-]\d{2}:?\d{2})?`;
+const DATE_OR_TIME = new RegExp(String.raw`^(?:(?:${DATE})(?:(?:T|\s+)${TIME})?|${TIME})$`);
+
+/**
+ * Whether a (trimmed) field looks like data rather than a column name: a number (`1,5`, `-3 %`, `€ 9.99`), a date
+ * (`2024-03-31`, `31.03.2024`, `1/2/2024`, `31-Mar-2024`, also with a time) or a time of day (`12:30`, `8:15:00 PM`).
+ */
+export function looksLikeValue(field: string): boolean {
+  return NUMBER_LIKE.test(field) || DATE_OR_TIME.test(field);
+}
+
+/** Column names, not data: all non-empty, all different, none a number, date or time. */
 export function looksLikeHeader(record: string[]): boolean {
   const names = record.map((value) => value.trim());
   return (
     names.length > 0 &&
-    names.every((name) => name !== '' && !/^[-+]?[\d.,\s%$€£]+$/.test(name)) &&
+    names.every((name) => name !== '' && !looksLikeValue(name)) &&
     new Set(names).size === names.length
   );
 }

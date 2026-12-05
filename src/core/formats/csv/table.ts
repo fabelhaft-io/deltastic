@@ -1,6 +1,6 @@
 import { columnNames, type Table } from '../../model/table.ts';
 import type { TaskContext } from '../../model/task.ts';
-import { CsvTokenizer } from '../../reformat/csv.ts';
+import { CsvTokenizer, looksLikeValue } from '../../reformat/csv.ts';
 import type { SinkResult, TextSink } from '../text/lines.ts';
 import { readText, type TextEncoding } from '../text/read.ts';
 
@@ -16,15 +16,14 @@ export interface CsvTable {
   blankLines: number;
 }
 
-const NUMBER_LIKE = /^[-+]?[\d.,\s%$€£]+$/;
-
 /**
- * Column names, not data: at least half of the fields filled, and none of them a number. Names may repeat or be
- * missing (exported files have such headers); `columnNames` makes them unique.
+ * Column names, not data: at least half of the fields filled, and none of them a number, date or time
+ * (`looksLikeValue`). Names may repeat or be missing (exported files have such headers); `columnNames` makes them
+ * unique.
  */
 export function looksLikeHeaderRow(fields: readonly string[]): boolean {
   const names = fields.map((field) => field.trim()).filter((name) => name !== '');
-  return names.length > 0 && names.length * 2 >= fields.length && names.every((name) => !NUMBER_LIKE.test(name));
+  return names.length > 0 && names.length * 2 >= fields.length && names.every((name) => !looksLikeValue(name));
 }
 
 /** Collects the records of a CSV file as a table. */
@@ -57,6 +56,13 @@ class TableBuilder implements TextSink {
     if (fields.length === 1 && fields[0] === '') {
       this.blankLines++;
       return;
+    }
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i] as string;
+      if (field.includes('\r')) {
+        // a line break inside quotes is the same value whether the file uses CRLF, CR or LF
+        fields[i] = field.replace(/\r\n?/g, '\n');
+      }
     }
     if (!this.decided) {
       this.decided = true;

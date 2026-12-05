@@ -70,7 +70,11 @@ export async function readZipDirectory(blob: Blob): Promise<Map<string, ZipEntry
     if (locator < 0 || tail.getUint32(locator, true) !== ZIP64_LOCATOR) {
       throw new ZipError('ZIP64 archive without its locator');
     }
-    const eocd64 = await bytesOf(blob, u64(tail, locator + 8), u64(tail, locator + 8) + 56);
+    const eocd64At = u64(tail, locator + 8);
+    if (eocd64At + 56 > blob.size) {
+      throw new ZipError('the ZIP64 end of central directory lies outside the file');
+    }
+    const eocd64 = await bytesOf(blob, eocd64At, eocd64At + 56);
     if (eocd64.getUint32(0, true) !== ZIP64_EOCD) {
       throw new ZipError('broken ZIP64 end of central directory');
     }
@@ -97,6 +101,9 @@ export async function readZipDirectory(blob: Blob): Promise<Map<string, ZipEntry
     const extraLength = directory.getUint16(p + 30, true);
     const commentLength = directory.getUint16(p + 32, true);
     let local = directory.getUint32(p + 42, true);
+    if (p + 46 + nameLength + extraLength + commentLength > directory.byteLength) {
+      throw new ZipError('broken central directory (an entry runs past its end)');
+    }
     const name = decoder.decode(new Uint8Array(directory.buffer, directory.byteOffset + p + 46, nameLength));
     // ZIP64 extra field: the 64-bit values of the fields that are 0xFFFFFFFF, in this order
     let e = p + 46 + nameLength;
@@ -104,18 +111,24 @@ export async function readZipDirectory(blob: Blob): Promise<Map<string, ZipEntry
     while (e + 4 <= extraEnd) {
       const id = directory.getUint16(e, true);
       const length = directory.getUint16(e + 2, true);
+      const fieldEnd = Math.min(e + 4 + length, extraEnd);
       if (id === 1) {
         let f = e + 4;
-        if (entrySize === MAX_32) {
-          entrySize = u64(directory, f);
+        const next = () => {
+          if (f + 8 > fieldEnd) {
+            throw new ZipError(`broken ZIP64 extra field of ${name}`);
+          }
           f += 8;
+          return u64(directory, f - 8);
+        };
+        if (entrySize === MAX_32) {
+          entrySize = next();
         }
         if (compressedSize === MAX_32) {
-          compressedSize = u64(directory, f);
-          f += 8;
+          compressedSize = next();
         }
         if (local === MAX_32) {
-          local = u64(directory, f);
+          local = next();
         }
       }
       e += 4 + length;
@@ -141,7 +154,8 @@ export interface UnpackBudget {
 
 /**
  * Unpacks an entry and passes its text (UTF-8) to `onText` chunk by chunk. Throws a `ZipError` if the entry is
- * encrypted, uses another compression method, or unpacks to more than the budget allows.
+ * encrypted, uses another compression method, can't be unpacked (corrupt data) or unpacks to more than the budget
+ * allows. Errors of `onText` and of the context (cancelled) pass through unchanged.
  */
 export async function readZipText(
   blob: Blob,
@@ -170,10 +184,20 @@ export async function readZipText(
       : data.stream();
   const reader = stream.getReader();
   const decoder = new TextDecoder();
+  let finished = false;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        // DecompressionStream rejects corrupt or truncated data with a TypeError
+        const reason = error instanceof Error && error.message !== '' ? error.message : 'corrupt data';
+        throw new ZipError(`${entry.name} can't be unpacked (${reason})`);
+      }
+      const { done, value } = chunk;
       if (done) {
+        finished = true;
         break;
       }
       budget.remaining -= value.byteLength;
@@ -184,6 +208,10 @@ export async function readZipText(
       await ctx.checkpoint();
     }
   } finally {
+    if (!finished) {
+      // stops the decompression; the stream may have failed already
+      await reader.cancel().catch(() => undefined);
+    }
     reader.releaseLock();
   }
   onText(decoder.decode());
