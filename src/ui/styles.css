@@ -6,17 +6,21 @@
   --muted: #57606a;
   --border: #d0d7de;
   --surface: #f6f8fa;
-  --accent: #1f5fa8;
+  /* two colours only (besides greys): #ff0059 (brand, accent, side A) and blue (side B). --accent fills
+     (buttons, outlines, focus, charts; --accent-fg on it), --accent-text is the same hue dark enough for text */
+  --accent: #d6004a;
   --accent-fg: #ffffff;
+  --accent-text: #c00043;
   /* colour-blind safe change colours: blue / red-pink (they differ for every common colour blindness), never
      green / red, and never by colour alone */
   --same: #1f5fa8;
   --changed: #c00043;
-  --error: #a40e26;
+  --error: #c00043;
   /* diff sides: A (original) red-pink, B (changed) blue */
   --changed-a: #c00043;
   --changed-b: #1f5fa8;
-  /* line / cell backgrounds (the change colours as text keep 4.5:1 on them); words and values: stronger */
+  /* line / cell backgrounds (the change colours as text keep 4.5:1 on them); words and values: stronger. The A
+     shades are #ff0059 mixed into the page background, so they all share its hue */
   --bg-a: #ffe0ea;
   --bg-b: #d8e8fa;
   --word-a: #ffb3c9;
@@ -24,10 +28,11 @@
   /* the wordmark (large bold text: 3:1 is enough, #ff0059 has 3.9:1 on white) */
   --brand: #ff0059;
   --ruler-window: rgba(87, 96, 106, 0.22);
-  --hit: #ffe066;
-  --hit-current: #ffb000;
+  /* search hits: grey, so they never look like a change */
+  --hit: #d9d9d9;
+  --hit-current: #b0b0b0;
   --mono: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
-  --accent-hover: #184c87;
+  --accent-hover: #b8003f;
   --shadow: 0 1px 2px rgba(31, 35, 40, 0.06), 0 1px 3px rgba(31, 35, 40, 0.08);
 
   /* design tokens: one spacing scale, one type scale, a few radii, one control height */
@@ -61,27 +66,29 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    /* a mid grey, not black: text colours keep 4.5:1 on --bg and --surface */
-    --bg: #2f2f2f;
+    /* a dark grey, not black: text colours keep 4.5:1 on --bg and --surface */
+    --bg: #242424;
     --fg: #e6edf3;
     --muted: #b4bcc4;
-    --border: #505050;
-    --surface: #393939;
-    --accent: #7ab4f5;
-    --accent-fg: #0d1117;
+    --border: #474747;
+    --surface: #2e2e2e;
+    --accent: #ff0059;
+    --accent-fg: #000000;
+    --accent-text: #ff85ad;
     --same: #8cbcf5;
-    --changed: #ff94b8;
-    --error: #ff9a92;
-    --changed-a: #ff94b8;
+    --changed: #ff85ad;
+    --error: #ff85ad;
+    --changed-a: #ff85ad;
     --changed-b: #8cbcf5;
-    --bg-a: #55203a;
+    /* #ff0059 at 25 % and 50 % over --bg */
+    --bg-a: #5b1b31;
     --bg-b: #1d3f64;
-    --word-a: #9c1a42;
+    --word-a: #92123e;
     --word-b: #2a62a8;
     --ruler-window: rgba(180, 188, 196, 0.25);
-    --hit: #7a6500;
-    --hit-current: #a87400;
-    --accent-hover: #9cc7f8;
+    --hit: #4f4f4f;
+    --hit-current: #666666;
+    --accent-hover: #ff4d88;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   }
 }
@@ -156,7 +163,7 @@ body {
 }
 
 a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .app {
@@ -234,7 +241,7 @@ button.swap {
   padding: 0;
   border-radius: 50%;
   background: var(--bg);
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: var(--border);
   box-shadow: var(--shadow);
 }
@@ -271,7 +278,7 @@ button.link {
   padding: 0;
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   font-size: 0.875rem;
 }
@@ -344,7 +351,7 @@ button.link {
 }
 
 .slot-footer .choose {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -396,7 +403,7 @@ button:not([class]):not([role='tab']):not([aria-pressed]):not(:disabled):hover {
 
 button.secondary {
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 button.secondary:not(:disabled):hover {
@@ -608,7 +615,7 @@ button.link:not(:disabled):hover {
 
 .segmented button {
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   border-radius: 0;
 }
 
@@ -634,6 +641,20 @@ button.link:not(:disabled):hover {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+}
+
+/* the browser's clear button is blue: drawn in grey instead (two colours only, see :root) */
+input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0.7rem;
+  height: 0.7rem;
+  cursor: pointer;
+  background: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 1l8 8M9 1l-8 8' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 1l8 8M9 1l-8 8' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 
 .search input[type='search'] {
@@ -895,7 +916,7 @@ mark.word.hit {
 }
 
 .row.fold:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .ruler {
@@ -1165,7 +1186,7 @@ button.change-row:hover {
 }
 
 .tree-row button.expander:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tree-row .label {
@@ -1197,7 +1218,7 @@ button.change-row:hover {
 
 .tree-row.changed .sign,
 .tree-row.moved .sign {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tree-row .count,
@@ -1576,7 +1597,7 @@ button.chip.pattern-chip {
 }
 
 .key-mark {
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 0.75em;
   text-transform: uppercase;
 }
@@ -1675,7 +1696,7 @@ button.chip.pattern-chip {
 
 .sheet-tabs button[aria-selected='false']:hover,
 .analysis-tabs button[aria-selected='false']:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .analysis-tabs button[aria-selected='true'] {

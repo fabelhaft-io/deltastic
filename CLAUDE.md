@@ -421,7 +421,7 @@ Rules:
 - **Checked by axe** (`e2e/accessibility.spec.ts`, WCAG 2.1 A / AA): the start page, every kind of result (text,
   tree, table, Excel with tabs) and the licenses page, in light and dark mode. A new view or state gets a case
   there. The start page and an example result are also checked at phone width. Text colours keep 4.5:1 on every
-  background they appear on (the red of side A is `#c00043` in light mode, `#ff94b8` in dark mode, for that reason). The check waits until
+  background they appear on (the red of side A is `#c00043` in light mode, `#ff85ad` in dark mode, for that reason). The check waits until
   running transitions end, so it sees the final colours.
 - **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
   view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
@@ -436,18 +436,26 @@ Rules:
 
 ### Design
 
-- **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`,
-  `--accent-hover`, `--brand`, the change colours), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii
-  `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark
-  mode only overrides colours. Dark mode is a mid grey (`--bg` `#2f2f2f`, `--surface` `#393939`), not black, so
-  its text colours are lighter than usual to keep 4.5:1 on both.
-- **Brand**: the wordmark is "deltastic" with "delta" in `#ff0059` (`--brand`, both modes; large bold text, so
-  3:1 suffices - it has 3.9:1 on white, 3.4:1 on the dark grey), no icon in the header. Side A uses the same hue (`--changed-a` and its
-  backgrounds are darker / lighter shades of it). System fonts only. `docs/logo.svg` is the same wordmark with
-  fixed colours; the favicon a delta outline in `#ff0059`.
+- **Two colours only** (besides greys): `#ff0059` (brand, accent, side A) and blue (side B). Nothing else gets a
+  colour of its own - errors use the A colour, search hits are grey, the charts use `--accent` and the change
+  colours, and even the browser's blue clear button in search fields is replaced by a grey one. A new element
+  picks from these tokens.
+- **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`
+  for fills, outlines, focus and charts with `--accent-fg` on it, `--accent-text` for links and secondary
+  buttons, `--accent-hover`, `--brand`, the change colours, `--hit` / `--hit-current`), spacing `--space-1..6`,
+  type `--text-xs/s/m/base/l`, radii `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses
+  them instead of literal values; dark mode only overrides colours. Dark mode is a dark grey (`--bg` `#242424`,
+  `--surface` `#2e2e2e`), not black.
+- **Brand / accent**: the wordmark is "deltastic" with "delta" in `#ff0059` (`--brand`, both modes; large bold
+  text, so 3:1 suffices - it has 3.9:1 on white, 4.0:1 on `#242424`), no icon in the header. `#ff0059` is too
+  light for small text, so the same hue comes in steps: `--accent` `#d6004a` (light; white on it) / `#ff0059`
+  (dark; black on it), `--accent-text` and `--changed-a` `#c00043` / `#ff85ad`. System fonts only.
+  `docs/logo.svg` is the same wordmark with fixed colours; the favicon a delta outline in `#ff0059`.
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
-  `--word-b` for changed words and the values in the change tree. `--changed-a` / `--changed-b` as text keep 4.5:1
-  on both backgrounds - check that (axe) when touching any of them.
+  `--word-b` for changed words and the values in the change tree. The A shades are `#ff0059` mixed into the page
+  background (light: 12 % / 30 %, dark: 25 % / 50 %), so they all share one hue - shades picked by eye drifted
+  towards purple. `--changed-a` / `--changed-b` / `--accent-text` as text keep 4.5:1 on `--bg`, `--surface` and
+  both change backgrounds - check that (axe) when touching any of them.
 - **Buttons**: a plain `<button>` is the primary one (accent background); `secondary`, `link`, `chip`, `swap`
   and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
