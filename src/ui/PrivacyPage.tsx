@@ -3,10 +3,11 @@ import { OperatorAddress, OperatorMail } from './Operator.tsx';
 const GITHUB_PRIVACY = 'https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement';
 
 /**
- * The privacy policy (Datenschutzerklärung, GDPR Art. 13): in German, like the imprint. It describes what this app
- * really does - keep it in step with the code: files are processed only in the browser (principle 1, enforced by
- * the CSP), the only thing stored is the colour scheme (`theme.ts`), and the host's server logs are the only
- * personal data that reach a server. The hosting section is about GitHub Pages; another host needs its own.
+ * The privacy policy (Datenschutzerklärung, GDPR Art. 13), in English and German - the German version is the one
+ * that applies, and both must say the same. It describes what this app really does - keep it in step with the
+ * code: files are processed only in the browser (principle 1, enforced by the CSP), the only thing stored is the
+ * colour scheme (`theme.ts`), and the host's server logs are the only personal data that reach a server. The
+ * hosting section is about GitHub Pages; another host needs its own.
  */
 export function PrivacyPage() {
   return (
@@ -14,14 +15,92 @@ export function PrivacyPage() {
       <h2>
         Privacy policy <span lang="de">(Datenschutzerklärung)</span>
       </h2>
+      <p className="note">
+        In English and German; if they differ, the German version applies.
+        <br />
+        <span lang="de">Auf Englisch und Deutsch; bei Abweichungen gilt die deutsche Fassung.</span>
+      </p>
+
+      <div lang="en">
+        <h3>English</h3>
+
+        <h4>Controller</h4>
+        <OperatorAddress country="Germany" />
+        <p>
+          E-mail: <OperatorMail />
+        </p>
+
+        <h4>In short</h4>
+        <p>
+          The files and text you compare are processed only in your browser. They are not uploaded, not sent to us or
+          anyone else, and not stored. The page's Content Security Policy forbids it to send any data (
+          <code>connect-src &apos;none&apos;</code>), and it loads only its own files - no fonts, scripts or content
+          from other providers. There are no cookies, no tracking and no analytics.
+        </p>
+
+        <h4>Hosting and server log files</h4>
+        <p>
+          This website is provided through GitHub Pages, a service of GitHub, Inc., 88 Colin P. Kelly Jr. Street, San
+          Francisco, CA 94107, USA. When you open the page, GitHub processes technically necessary data your browser
+          sends, in particular your IP address, the date and time of the request, the requested file, and your browser
+          and operating system. This is needed to deliver the page and to keep it secure and stable. The legal basis is
+          Art. 6(1)(f) GDPR; our legitimate interest is providing the website reliably.
+        </p>
+        <p>
+          Data may be transferred to the USA in the process. GitHub is certified under the EU-U.S. Data Privacy
+          Framework, for which an adequacy decision of the European Commission exists (Art. 45 GDPR). How long GitHub
+          keeps the data is set out in its{' '}
+          <a href={GITHUB_PRIVACY} target="_blank" rel="noopener noreferrer">
+            privacy statement
+            <span className="visually-hidden"> (opens in a new tab)</span>
+          </a>
+          .
+        </p>
+
+        <h4>Storage in your browser</h4>
+        <p>
+          If you choose the light or dark design with the switch at the top right, the page stores your choice (only the
+          word &ldquo;light&rdquo; or &ldquo;dark&rdquo;) in your browser&apos;s local storage (
+          <code>localStorage</code>), so that it is kept for your next visit. It never leaves your browser. The legal
+          basis is § 25(2) no. 2 TDDDG, as storing it is necessary for the function you asked for. You can delete it at
+          any time by clearing this site&apos;s data in your browser.
+        </p>
+
+        <h4>Contact by e-mail</h4>
+        <p>
+          If you write us an e-mail, we process your e-mail address and the content of your message to answer your
+          request. The legal basis is Art. 6(1)(f) GDPR; our legitimate interest is answering your request. We delete
+          the data as soon as it is no longer needed for that, unless statutory retention obligations apply.
+        </p>
+
+        <h4>Links to other websites</h4>
+        <p>
+          The page links to the project on GitHub. Only if you follow such a link does the privacy policy of that
+          provider apply.
+        </p>
+
+        <h4>Your rights</h4>
+        <p>
+          You have the right of access to the personal data concerning you (Art. 15 GDPR), to rectification (Art. 16),
+          erasure (Art. 17), restriction of processing (Art. 18) and data portability (Art. 20). Where processing is
+          based on Art. 6(1)(f) GDPR, you can object to it on grounds relating to your particular situation (Art. 21
+          GDPR). To do so, write to the e-mail address above. You also have the right to lodge a complaint with a data
+          protection supervisory authority (Art. 77 GDPR), in particular in the member state of your habitual residence.
+        </p>
+
+        <p>Last updated: December 2026</p>
+      </div>
+
       <div lang="de">
-        <h3>Verantwortlicher</h3>
-        <OperatorAddress />
+        <h3>Deutsch</h3>
+
+        <h4>Verantwortlicher</h4>
+        <OperatorAddress country="Deutschland" />
         <p>
           E-Mail: <OperatorMail />
         </p>
 
-        <h3>Das Wichtigste in Kürze</h3>
+        <h4>Das Wichtigste in Kürze</h4>
         <p>
           Die Dateien und Texte, die Sie vergleichen, werden ausschließlich in Ihrem Browser verarbeitet. Sie werden
           nicht hochgeladen, nicht an uns oder Dritte übertragen und nicht gespeichert. Die Seite verbietet sich selbst
@@ -30,7 +109,7 @@ export function PrivacyPage() {
           Tracking und keine Reichweitenmessung.
         </p>
 
-        <h3>Hosting und Server-Logfiles</h3>
+        <h4>Hosting und Server-Logfiles</h4>
         <p>
           Diese Website wird über GitHub Pages bereitgestellt, einen Dienst der GitHub, Inc., 88 Colin P. Kelly Jr.
           Street, San Francisco, CA 94107, USA. Beim Aufruf der Seite verarbeitet GitHub technisch notwendige Daten, die
@@ -50,7 +129,7 @@ export function PrivacyPage() {
           .
         </p>
 
-        <h3>Speicherung in Ihrem Browser</h3>
+        <h4>Speicherung in Ihrem Browser</h4>
         <p>
           Wenn Sie über den Schalter oben rechts zwischen hellem und dunklem Design wählen, speichert die Seite diese
           Wahl (nur das Wort „light“ oder „dark“) im lokalen Speicher Ihres Browsers (<code>localStorage</code>), damit
@@ -59,7 +138,7 @@ export function PrivacyPage() {
           jederzeit löschen, indem Sie die Websitedaten in Ihrem Browser entfernen.
         </p>
 
-        <h3>Kontakt per E-Mail</h3>
+        <h4>Kontakt per E-Mail</h4>
         <p>
           Wenn Sie uns eine E-Mail schreiben, verarbeiten wir Ihre E-Mail-Adresse und den Inhalt Ihrer Nachricht, um Ihr
           Anliegen zu beantworten. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; unser berechtigtes Interesse ist die
@@ -67,13 +146,13 @@ export function PrivacyPage() {
           gesetzlichen Aufbewahrungspflichten entgegenstehen.
         </p>
 
-        <h3>Links zu anderen Websites</h3>
+        <h4>Links zu anderen Websites</h4>
         <p>
           Die Seite verlinkt auf das Projekt bei GitHub. Erst wenn Sie einem solchen Link folgen, gelten die
           Datenschutzbestimmungen des jeweiligen Anbieters.
         </p>
 
-        <h3>Ihre Rechte</h3>
+        <h4>Ihre Rechte</h4>
         <p>
           Sie haben das Recht auf Auskunft über die Sie betreffenden personenbezogenen Daten (Art. 15 DSGVO), auf
           Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18) und Datenübertragbarkeit
@@ -85,6 +164,7 @@ export function PrivacyPage() {
 
         <p>Stand: Dezember 2026</p>
       </div>
+
       <p>
         <a href="#/">Back to the comparison</a>
       </p>

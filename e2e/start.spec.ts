@@ -205,28 +205,45 @@ test('the GitHub link opens in a new tab, without access to this page', async ({
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
-test('the footer links the imprint, with the address and a mail link', async ({ page }) => {
+test('the footer links the imprint, in English and German, with the address and a mail link', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('contentinfo').getByRole('link', { name: 'Imprint', exact: true }).click();
   await expect(page).toHaveURL(/#\/imprint$/);
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('Imprint (Impressum)');
-  await expect(page.locator('address')).toContainText('02977 Hoyerswerda');
-  await expect(page.getByRole('link', { name: 'deltastic@fabelhaft.io' })).toHaveAttribute(
-    'href',
-    'mailto:deltastic@fabelhaft.io',
-  );
+  for (const [lang, heading, country] of [
+    ['en', 'Information according to § 5 DDG (German Digital Services Act)', 'Germany'],
+    ['de', 'Angaben gemäß § 5 DDG', 'Deutschland'],
+  ] as const) {
+    const version = page.locator(`.legal [lang="${lang}"]`);
+    await expect(version.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(version.locator('address')).toContainText('02977 Hoyerswerda');
+    await expect(version.locator('address')).toContainText(country);
+    await expect(version.getByRole('link', { name: 'deltastic@fabelhaft.io' })).toHaveAttribute(
+      'href',
+      'mailto:deltastic@fabelhaft.io',
+    );
+  }
   await page.getByRole('link', { name: 'Back to the comparison' }).click();
   await expect(page.getByTestId('welcome')).toBeVisible();
 });
 
-test('the footer links the privacy policy, which names the controller and says what stays in the browser', async ({
+test('the footer links the privacy policy, in English and German: the controller, and what stays in the browser', async ({
   page,
 }) => {
   await page.goto('./');
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy', exact: true }).click();
   await expect(page).toHaveURL(/#\/privacy$/);
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('Privacy policy (Datenschutzerklärung)');
-  await expect(page.locator('address')).toContainText('Lucas Brandenburg');
-  await expect(page.getByRole('heading', { name: 'Hosting und Server-Logfiles' })).toBeVisible();
-  await expect(page.getByText('ausschließlich in Ihrem Browser verarbeitet')).toBeVisible();
+  for (const [lang, hosting, local] of [
+    ['en', 'Hosting and server log files', 'processed only in your browser'],
+    ['de', 'Hosting und Server-Logfiles', 'ausschließlich in Ihrem Browser verarbeitet'],
+  ] as const) {
+    const version = page.locator(`.legal [lang="${lang}"]`);
+    await expect(version.locator('address')).toContainText('Lucas Brandenburg');
+    await expect(version.getByRole('heading', { name: hosting })).toBeVisible();
+    await expect(version.getByText(local)).toBeVisible();
+  }
+  // both versions have the same sections
+  const sections = (lang: string) => page.locator(`.legal [lang="${lang}"] h4`).count();
+  expect(await sections('en')).toBe(await sections('de'));
 });

@@ -46,7 +46,8 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
    package, and check that it runs in a Web Worker (no DOM access).
    deltastic itself is **Apache-2.0** (`LICENSE`, `NOTICE`; `"license": "Apache-2.0"` in `package.json`). The
    build ships the license texts of all bundled dependencies: `scripts/third-party-licenses.mjs` writes
-   `dist/THIRD-PARTY-LICENSES.txt` (plus `LICENSE.txt` / `NOTICE.txt`), linked from the Licenses page (`#/licenses`),
+   `dist/THIRD-PARTY-LICENSES.txt` (plus `LICENSE.txt` / `NOTICE.txt`), linked from the Licenses page (`#/licenses`;
+   the dev server answers the same files from the same code, `devLicenseFiles` in `vite.config.ts`),
    and **fails the build** on a non-dev dependency whose license isn't in its allow-list. Dev-only tools that never
    ship may have another OSI license: `axe-core` (MPL-2.0, unmodified) runs the accessibility checks in `e2e/`.
 6. **Synthetic test data only.** Fixtures are hand-written or generated; never commit real customer, company or
@@ -799,9 +800,9 @@ type WorkerMessage =                                  // worker -> UI; every req
   non-pre-releases) **only for a `v*` tag** - nothing is published before a release is tagged.
 - Both serve the identical build - see principle 2.
 - The **imprint** (`#/imprint`, `ImprintPage.tsx`) and the **privacy policy** (`#/privacy`, `PrivacyPage.tsx`),
-  both linked in the footer and in German, are what German law requires (§ 5 DDG, GDPR Art. 13); both take the
-  operator from `Operator.tsx`. The privacy policy states what the code does - files only in the browser, the
-  colour scheme in `localStorage`, server logs only at the host (GitHub Pages): a new kind of storage, request or
+  both linked in the footer, in English and German (the German version applies, and both versions must say the
+  same), are what German law requires (§ 5 DDG, GDPR Art. 13); both take the operator from `Operator.tsx`. The
+  privacy policy states what the code does - files only in the browser, the colour scheme in `localStorage`, server logs only at the host (GitHub Pages): a new kind of storage, request or
   third-party content, or another host, needs it updated. Both are part of the build, so a self-hosted image
   shows them too - whoever hosts a fork publicly replaces them with their own.
 - Before the first release: a new ghcr.io package is **private** - make it public in the package settings after

@@ -1,7 +1,8 @@
 /** Who runs this site: the imprint and the privacy policy (as the controller) name the same person. */
 export const OPERATOR_MAIL = 'deltastic@fabelhaft.io';
 
-export function OperatorAddress() {
+/** The operator's address for service; the country in the language of the text around it. */
+export function OperatorAddress({ country }: { country: 'Germany' | 'Deutschland' }) {
   return (
     <address>
       Lucas Brandenburg
@@ -12,7 +13,7 @@ export function OperatorAddress() {
       <br />
       02977 Hoyerswerda
       <br />
-      Deutschland
+      {country}
     </address>
   );
 }
