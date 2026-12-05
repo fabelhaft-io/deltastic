@@ -167,18 +167,59 @@ describe('structural comparison', () => {
     expect(result.kind).toBe('text');
   });
 
-  it('compares JSON above the tree limit as text, and says why', async () => {
-    // valid JSON, padded with whitespace past the limit
-    const large = new Blob(['{"a": 1}', new Uint8Array(LIMITS.tree.hardBytes + 1).fill(0x20)]);
-    const result = await value(
-      createHandlers().compare.run(
-        { ...settings, names: { a: 'a.json', b: 'b.json' }, a: large, b: new Blob(['{"a": 2}']) },
-        immediateContext(),
-      ),
-    );
-    expect(result).toMatchObject({
-      kind: 'text',
-      structureError: expect.stringContaining('too large to compare by structure'),
+  type TreeLimits = Record<keyof typeof LIMITS.tree, number>;
+
+  /** Runs `body` with `LIMITS.tree` changed (the real limits need files of hundreds of MB). */
+  async function withTreeLimits(limits: Partial<TreeLimits>, body: () => Promise<void>) {
+    const tree = LIMITS.tree as TreeLimits;
+    const saved = { ...tree };
+    Object.assign(tree, limits);
+    try {
+      await body();
+    } finally {
+      Object.assign(tree, saved);
+    }
+  }
+
+  it('compares JSON above the tree byte limit as text, and says why', async () => {
+    await withTreeLimits({ hardBytes: 100 }, async () => {
+      // valid JSON, padded with whitespace past the limit
+      const large = new Blob(['{"a": 1}', new Uint8Array(101).fill(0x20)]);
+      const result = await value(
+        createHandlers().compare.run(
+          { ...settings, names: { a: 'a.json', b: 'b.json' }, a: large, b: new Blob(['{"a": 2}']) },
+          immediateContext(),
+        ),
+      );
+      expect(result).toMatchObject({
+        kind: 'text',
+        structureError: expect.stringContaining('too large to compare by structure'),
+      });
+    });
+  });
+
+  it('compares JSON over the value budget, or with too many changes, as text, and says why', async () => {
+    const names = { a: 'a.json', b: 'b.json' };
+    const run = async (a: string, b: string) =>
+      value(
+        createHandlers().compare.run({ ...settings, names, a: new Blob([a]), b: new Blob([b]) }, immediateContext()),
+      );
+    // 3 values per side, a change costs 5
+    await withTreeLimits({ budget: 10, changeUnits: 5 }, async () => {
+      expect(await run('[1, 2]', '[1, 2]')).toMatchObject({ kind: 'tree' });
+      expect(await run('[1, 2]', '[1, 3]')).toMatchObject({
+        kind: 'text',
+        structureError: 'they differ in too many places to compare by structure in the browser',
+      });
+    });
+    await withTreeLimits({ budget: 11, changeUnits: 5 }, async () => {
+      expect(await run('[1, 2]', '[1, 3]')).toMatchObject({ kind: 'tree' });
+    });
+    await withTreeLimits({ budget: 5 }, async () => {
+      expect(await run('[1, 2]', '[1, 2]')).toMatchObject({
+        kind: 'text',
+        structureError: 'together they hold more than 5 values, too many to compare by structure in the browser',
+      });
     });
   });
 

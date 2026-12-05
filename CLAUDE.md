@@ -548,20 +548,30 @@ Rules:
   paired with their neighbours, hence the key suggestion) or ~5.5 s by key with moves (~0.5 M changes), change tree
   ~2-3 s, patterns + suggestions ~1-2 s, ~1.9 GiB kept (~40 bytes per byte of JSON). 10 MiB: ~2.5 s in all,
   ~400 MiB. XML (M4, the same records as elements with attributes): 50 MiB per side parse ~6 s (tokenizer ~1 s
-  per side, the rest building and converting), ~1.5 GiB kept (~30 bytes per byte). Hence `LIMITS.tree.hardBytes` =
-  60 MiB per file: larger JSON / XML is compared as text, with the reason shown. The text soft limit (25 MiB warning) applies too; check both in a browser before the first release.
+  per side, the rest building and converting), ~1.5 GiB kept (~30 bytes per byte). This set a 60 MiB limit per
+  file at first; it is now a value budget (next point).
 - **Tree, real data** (a 264 MB pretty-printed JSON array of 50k records, ~126 keys each, 9.2 M values; B with 1 %
   changed, 0.5 % removed / added; Node 24 and Chromium with the limit lifted): the heap depends on the number of
   values far more than on bytes - ~100 bytes per value in Node, ~1,450 changes add little, and even 75k changes
   (every record changed) only ~50 MiB. Node: parse ~6 s per side, diff ~9-11 s, ~2.2 GiB kept. Chromium: result
   after ~20-26 s, renderer peak ~2.3-2.9 GB (heap limit ~3.5 GiB), match by key ~27 s, Structure 2 s, JSON Patch
-  ~6 s. So the 60 MiB limit is far too low for files like this, and a byte limit is the wrong measure: dense
+  ~6 s. So the 60 MiB limit was far too low for files like this, and a byte limit is the wrong measure: dense
   minified JSON of small values has several times more values per byte. Both parsers share keys and short values
   and copy long numbers (`core/formats/pool.ts`, `StringPool`): a string read from the input is a view into its
   chunk in V8 (13+ characters), so every key or long number kept a chunk of the file alive. On this file heap after
   parsing -28 % (1,152 -> 830 MiB per side), process memory -44 %, parsing ~1.5 s slower per side (the user
   prefers memory over a few seconds); `bench:tree` -12 % heap for JSON and XML. Deriving `JsonScalar.type` /
   `kind` from getters (-7 to -15 % heap, but the diff ~40-70 % slower) was measured and rejected.
+- **Tree budget** (`LIMITS.tree`, `TreeBudget` in `core/model/budget.ts`): both files together may hold **22 M
+  units** - one per value (JSON: every node; XML: every element and attribute), **5 per change** (Node: ~100-145
+  bytes of heap per value, a change with its view ~750). The parsers and `diffTrees` take from it and throw a
+  `BudgetError` once it is used up; the worker then compares the files as text, with the reason shown. Above
+  `hardBytes` (400 MiB per file) they are not even parsed. Chromium: the Werkzettel pair (18.4 M values, ~1,500
+  changes) ~22 s, renderer peak ~1.6 GB; dense synthetic records just under the budget (2 x 120 MB, 21.6 M values,
+  12k changes) ~48 s, peak ~2.2 GB; just over it (2 x 130 MB) the budget runs out while reading B, and the text
+  result comes after ~54 s in all, peak ~2.3 GB. The peaks are about those of the old 60 MiB limit (50 MiB of
+  dense JSON per side ~1.9 GiB). The large-file warning no longer says JSON / XML files are compared from an index
+  when they are to be compared by structure.
 - **Table, measured** (M5; Node 24, `npm run bench:table`, six columns, every price +5 %, 1 % removed / added):
   50 MiB of CSV per side read + diff ~4.6 s by position, ~2.9 s by key (B re-sorted), ~670 MiB kept (~13 bytes per
   byte); 10 MiB ~0.5 s, ~135 MiB. Hence `LIMITS.table.hardBytes` = 100 MiB per file.
@@ -610,7 +620,7 @@ Text files above `LIMITS.text.indexBytes` (50 MiB) are compared without holding 
   stay in memory up to `LIMITS.reformat.prettyBytes` (150 MiB); above it Reformat is off with reason `too-large`
   and a hint. The summary has `indexed: true`, shown as a note.
 - **Not done**: a node index for JSON / XML (path, byte range, subtree hash per node). Larger JSON / XML than
-  `LIMITS.tree.hardBytes` is compared as text - in index mode above 50 MiB - which covers "what changed where" for
+  the tree budget (or `LIMITS.tree.hardBytes`) is compared as text - in index mode above 50 MiB - which covers "what changed where" for
   big files; a structural index would need a streaming JSON / XML lexer that records byte ranges, and the tree diff
   would have to read subtrees back. Revisit if large structural comparisons are asked for.
 

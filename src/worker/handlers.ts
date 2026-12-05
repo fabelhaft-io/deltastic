@@ -41,10 +41,19 @@ import { FORMAT_NAMES } from '../core/formats/detect.ts';
 import { workbookText } from '../core/formats/xlsx/text.ts';
 import { bothWorkbooks, readWorkbookSide, WorkbookError } from '../core/formats/xlsx/workbook.ts';
 import { LIMITS } from '../core/limits.ts';
+import { BudgetError } from '../core/model/budget.ts';
 import type { TaskContext } from '../core/model/task.ts';
 import { linesToBlob, readForComparison, type ReformatInfo } from '../core/reformat/prepare.ts';
 import type { Handlers } from './dispatcher.ts';
 import { StaleError, withTransfer, type CompareResult, type DeltasticRequests } from './protocol.ts';
+
+/** Why files were compared as text instead of by structure, when the structural comparison ran out of budget. */
+function overBudget(error: BudgetError): string {
+  const count = error.limit >= 1_000_000 ? `${Math.round(error.limit / 1_000_000)} million` : String(error.limit);
+  return error.what === 'values'
+    ? `together they hold more than ${count} values, too many to compare by structure in the browser`
+    : 'they differ in too many places to compare by structure in the browser';
+}
 
 /** Rows per `rows` request at most - a page, not the file. */
 const MAX_ROWS_PER_REQUEST = 2000;
@@ -265,11 +274,14 @@ export function createHandlers(): Handlers<DeltasticRequests> {
               return { kind: 'tree', summary: tree.summary };
             }
           } catch (error) {
-            if (!(error instanceof SideError)) {
+            if (error instanceof BudgetError) {
+              structureError = overBudget(error);
+            } else if (error instanceof SideError) {
+              const format = FORMAT_NAMES[formats[error.side === 'A' ? 'a' : 'b']];
+              structureError = `${error.side} is not valid ${format} (${error.error.message})`;
+            } else {
               throw error;
             }
-            const format = FORMAT_NAMES[formats[error.side === 'A' ? 'a' : 'b']];
-            structureError = `${error.side} is not valid ${format} (${error.error.message})`;
           }
         }
         const prepared = await readForComparison(a, b, names, reformat, ctx);

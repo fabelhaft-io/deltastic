@@ -1,4 +1,5 @@
 import { JsonArray, JsonObject, JsonScalar, type JsonNode, type ScalarKind } from '../../model/tree.ts';
+import type { TreeBudget } from '../../model/budget.ts';
 import type { TaskContext } from '../../model/task.ts';
 import {
   canonicalScalar,
@@ -33,6 +34,11 @@ class TreeBuilder {
   private key = '';
   /** keys and short values once, and no views into the input (see `StringPool`) */
   private readonly pool = new StringPool();
+  private readonly budget: TreeBudget | null;
+
+  constructor(budget: TreeBudget | null) {
+    this.budget = budget;
+  }
 
   token(role: Role, kind: TokenKind, text: string): void {
     switch (role) {
@@ -66,6 +72,7 @@ class TreeBuilder {
 
   private attach(node: JsonNode): void {
     this.nodes++;
+    this.budget?.takeValues(1);
     const parent = this.stack[this.stack.length - 1];
     if (!parent) {
       this.root = node;
@@ -93,14 +100,23 @@ function scalarKind(kind: TokenKind, text: string): ScalarKind {
 }
 
 /**
- * Parses a JSON / JSON5 file. Throws a `ReformatError` (with line and column) on a syntax error; returns null for
- * a binary file.
+ * Parses a JSON / JSON5 file. Throws a `ReformatError` (with line and column) on a syntax error, a `BudgetError`
+ * once it has taken all of `budget` (one unit per value); returns null for a binary file.
  */
-export async function readJsonTree(blob: Blob, ctx: TaskContext, phase: string): Promise<JsonDocument | null> {
-  let builder = new TreeBuilder();
+export async function readJsonTree(
+  blob: Blob,
+  ctx: TaskContext,
+  phase: string,
+  budget: TreeBudget | null = null,
+): Promise<JsonDocument | null> {
+  const remaining = budget?.remaining ?? 0;
+  let builder = new TreeBuilder(budget);
   const result = await readText(blob, ctx, phase, undefined, () => {
     // a fresh builder per attempt: readText decodes again if UTF-8 fails
-    builder = new TreeBuilder();
+    if (budget) {
+      budget.remaining = remaining;
+    }
+    builder = new TreeBuilder(budget);
     return createJsonTokenReader(builder);
   });
   if (result.kind === 'binary') {
@@ -111,7 +127,7 @@ export async function readJsonTree(blob: Blob, ctx: TaskContext, phase: string):
 
 /** For tests and small inputs: parses a string synchronously. */
 export function parseJson(text: string): JsonNode | null {
-  const builder = new TreeBuilder();
+  const builder = new TreeBuilder(null);
   const reader = createJsonTokenReader(builder);
   reader.push(text);
   reader.end();

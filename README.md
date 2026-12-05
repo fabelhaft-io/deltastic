@@ -79,13 +79,17 @@ Everything runs on your machine, so the limit is your browser's memory. The limi
 | Compared              | Warning above | Up to                                     | Larger files                    |
 | --------------------- | ------------- | ----------------------------------------- | ------------------------------- |
 | as text               | 25 MB         | 1.25 GB                                   | compared byte by byte           |
-| JSON / XML as a tree  | 25 MB         | 60 MB                                     | compared as text, with a note   |
+| JSON / XML as a tree  | 25 MB         | 400 MB, and 22 million values in both     | compared as text, with a note   |
 | CSV / TSV as a table  | 25 MB         | 100 MB                                    | compared as text, with a note   |
 | Excel                 | 10 MB         | 50 MB, and 500 MB unpacked for both files | compared byte by byte           |
 
 Text files above 50 MB are compared from an index of their lines (where each line starts and a hash of it), so they
 never have to fit into memory: two 200 MB files take a few seconds, and the lines you look at are read from the
 files as you scroll. Such large files are compared as they are, without Reformat above 150 MB.
+
+What limits a comparison by structure is the number of values (every object, array, string and number; in XML every
+element and attribute), not bytes: two pretty-printed JSON files of 270 MB with 9 million values each take about
+20 seconds, while dense files of many small values reach the limit sooner (at about 120 MB each). Many changes count as well.
 
 Excel files are compressed: what counts is how large their sheets are unpacked (about 800,000 rows of six columns
 in all).

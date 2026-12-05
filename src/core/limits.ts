@@ -23,11 +23,13 @@ export const LIMITS = {
    */
   reformat: { canonicalBytes: 25 * MiB, prettyBytes: 150 * MiB },
   /**
-   * the structural comparison holds both trees, the changes and the change tree: ~40 bytes of heap per byte of
-   * JSON, ~30 per byte of XML (bench:tree, 50 MiB per side ~1.9 / ~1.5 GiB). Larger files are compared as text,
-   * with a note.
+   * the structural comparison holds both trees, the changes and the change tree. Its memory follows the number of
+   * values far more than bytes (Node: ~100-145 bytes of heap per value, ~750 per change with its view), so it has a
+   * budget (`TreeBudget`) for both files together: one unit per value, `changeUnits` per change. A real 264 MB file
+   * of 9.2 M values against a changed copy (18.4 M values) took ~20-26 s in Chromium, peak ~2.3 GB. Above
+   * `hardBytes` a file is not read as a tree at all. Over either, the files are compared as text, with a note.
    */
-  tree: { hardBytes: 60 * MiB },
+  tree: { hardBytes: 400 * MiB, budget: 22_000_000, changeUnits: 5 },
   /**
    * the table comparison holds both tables (one string per cell), the merged rows and, once asked for, the patterns:
    * ~13 bytes of heap per byte of CSV (bench:table, 50 MiB per side ~670 MiB)

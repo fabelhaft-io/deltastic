@@ -6,6 +6,7 @@ import {
   type JsonObject,
   type PathRef,
 } from '../../model/tree.ts';
+import type { TreeBudget } from '../../model/budget.ts';
 import type { TaskContext } from '../../model/task.ts';
 import { TreeNormalizer, type ArrayRule, type TreeDiffOptions } from '../../normalize/tree.ts';
 import { identifyingKey, keyValue } from './identity.ts';
@@ -76,11 +77,13 @@ type Task =
 
 const CHECK_EVERY = 4096;
 
+/** Diffs two trees. With a `budget`, every change takes from it: a `BudgetError` once it is used up. */
 export async function diffTrees(
   a: JsonNode | null,
   b: JsonNode | null,
   options: TreeDiffOptions,
   ctx: TaskContext,
+  budget: TreeBudget | null = null,
 ): Promise<TreeDiff> {
   const normalizer = new TreeNormalizer(options);
   const total = (a ? normalizer.hash(a) : 0) + (b ? normalizer.hash(b) : 0);
@@ -89,6 +92,7 @@ export async function diffTrees(
   let exact = true;
   const positional: PositionalPairs[] = [];
   const record = (change: TreeChange) => {
+    budget?.takeChange();
     changes.push(change);
     stats[change.kind]++;
   };

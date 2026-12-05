@@ -1,4 +1,5 @@
 import { JsonArray, JsonObject, JsonScalar, escapeSegment, type JsonNode } from '../../model/tree.ts';
+import type { TreeBudget } from '../../model/budget.ts';
 import type { TaskContext } from '../../model/task.ts';
 import {
   createXmlTokenReader,
@@ -56,12 +57,16 @@ class XmlTreeBuilder implements XmlHandler {
   readonly document = new XmlElement('', [], false);
   private readonly stack: Array<{ element: XmlElement; line: number }> = [];
   private readonly namespaces: XmlNamespaces;
+  private readonly budget: TreeBudget | null;
 
-  constructor(namespaces: XmlNamespaces) {
+  constructor(namespaces: XmlNamespaces, budget: TreeBudget | null) {
     this.namespaces = namespaces;
+    this.budget = budget;
   }
 
   start(tag: StartTag, line: number): void {
+    // the values it becomes: the element and its attributes (about the count `convert` arrives at)
+    this.budget?.takeValues(1 + tag.attributes.length);
     const parent = this.stack[this.stack.length - 1]?.element ?? this.document;
     const attributes: Array<[string, string]> = [];
     let preserve = parent.preserve;
@@ -231,11 +236,16 @@ async function readXmlElements(
   namespaces: XmlNamespaces,
   ctx: TaskContext,
   phase: string,
+  budget: TreeBudget | null,
 ): Promise<{ document: XmlElement; encoding: TextEncoding } | null> {
-  let builder = new XmlTreeBuilder(namespaces);
+  const remaining = budget?.remaining ?? 0;
+  let builder = new XmlTreeBuilder(namespaces, budget);
   const result = await readText(blob, ctx, phase, undefined, () => {
     // a fresh builder per attempt: readText decodes again if UTF-8 fails
-    builder = new XmlTreeBuilder(namespaces);
+    if (budget) {
+      budget.remaining = remaining;
+    }
+    builder = new XmlTreeBuilder(namespaces, budget);
     return createXmlTokenReader(builder);
   });
   return result.kind === 'binary' ? null : { document: builder.document, encoding: result.file.encoding };
@@ -243,7 +253,8 @@ async function readXmlElements(
 
 /**
  * Parses two XML files into trees that follow the same convention (arrays where either side repeats a name).
- * Throws a `ReformatError` on a syntax error, tagged by the caller with its side; null if a side is binary.
+ * Throws a `ReformatError` on a syntax error, tagged by the caller with its side, a `BudgetError` once both have
+ * taken all of `budget` (one unit per element and attribute); null if a side is binary.
  */
 export async function readXmlTrees(
   a: Blob,
@@ -251,9 +262,10 @@ export async function readXmlTrees(
   namespaces: XmlNamespaces,
   ctx: TaskContext,
   onError: (side: 'A' | 'B') => (error: unknown) => never,
+  budget: TreeBudget | null = null,
 ): Promise<{ a: XmlDocument; b: XmlDocument } | null> {
-  const parsedA = await readXmlElements(a, namespaces, ctx, 'parse A').catch(onError('A'));
-  const parsedB = parsedA ? await readXmlElements(b, namespaces, ctx, 'parse B').catch(onError('B')) : null;
+  const parsedA = await readXmlElements(a, namespaces, ctx, 'parse A', budget).catch(onError('A'));
+  const parsedB = parsedA ? await readXmlElements(b, namespaces, ctx, 'parse B', budget).catch(onError('B')) : null;
   if (!parsedA || !parsedB) {
     return null;
   }
@@ -271,7 +283,7 @@ export async function readXmlTrees(
 /** For tests: two XML strings as trees (synchronously, keep namespaces unless told otherwise). */
 export function parseXmlPair(a: string, b: string, namespaces: XmlNamespaces = 'keep'): [JsonNode, JsonNode] {
   const parse = (text: string) => {
-    const builder = new XmlTreeBuilder(namespaces);
+    const builder = new XmlTreeBuilder(namespaces, null);
     const reader = createXmlTokenReader(builder);
     reader.push(text);
     reader.end();

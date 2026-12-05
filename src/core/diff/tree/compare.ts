@@ -3,6 +3,8 @@ import { suggestArrayKeys, type KeySuggestion } from '../../analyze/keys.ts';
 import { readJsonTree } from '../../formats/json/parse.ts';
 import type { TextEncoding } from '../../formats/text/read.ts';
 import { readXmlTrees, type XmlNamespaces } from '../../formats/xml/parse.ts';
+import { LIMITS } from '../../limits.ts';
+import { TreeBudget } from '../../model/budget.ts';
 import type { JsonNode, PathStyle } from '../../model/tree.ts';
 import type { TaskContext } from '../../model/task.ts';
 import { ReformatError } from '../../reformat/output.ts';
@@ -100,7 +102,8 @@ interface ParsedSide {
 }
 
 /**
- * Parses both sides and diffs the trees; null if a side is binary. Throws a `SideError` on a syntax error.
+ * Parses both sides and diffs the trees; null if a side is binary. Throws a `SideError` on a syntax error, a
+ * `BudgetError` if the values of both and the changes need more than `budget` (`LIMITS.tree`).
  */
 export async function compareTreeFiles(
   a: Blob,
@@ -108,14 +111,15 @@ export async function compareTreeFiles(
   formats: { a: TreeFormat; b: TreeFormat },
   settings: Pick<StructureSettings, 'options' | 'xmlNamespaces'>,
   ctx: TaskContext,
+  budget = new TreeBudget(LIMITS.tree.budget, LIMITS.tree.changeUnits),
 ): Promise<TreeComparison | null> {
   const { options, xmlNamespaces } = settings;
   let docs: { a: ParsedSide; b: ParsedSide } | null;
   if (formats.a === 'xml') {
-    docs = await readXmlTrees(a, b, xmlNamespaces, ctx, sideError);
+    docs = await readXmlTrees(a, b, xmlNamespaces, ctx, sideError, budget);
   } else {
-    const docA = await readJsonTree(a, ctx, 'parse A').catch(sideError('A'));
-    const docB = docA ? await readJsonTree(b, ctx, 'parse B').catch(sideError('B')) : null;
+    const docA = await readJsonTree(a, ctx, 'parse A', budget).catch(sideError('A'));
+    const docB = docA ? await readJsonTree(b, ctx, 'parse B', budget).catch(sideError('B')) : null;
     docs = docA && docB ? { a: docA, b: docB } : null;
   }
   if (!docs) {
@@ -123,7 +127,7 @@ export async function compareTreeFiles(
   }
   const { a: docA, b: docB } = docs;
   const style: PathStyle = formats.a === 'xml' ? 'xml' : 'json';
-  const diff = await diffTrees(docA.root, docB.root, options, ctx);
+  const diff = await diffTrees(docA.root, docB.root, options, ctx, budget);
   const side = (doc: ParsedSide, format: TreeFormat): TreeSideInfo => ({
     format,
     sizeBytes: doc.sizeBytes,

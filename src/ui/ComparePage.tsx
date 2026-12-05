@@ -24,6 +24,9 @@ const DEFAULT_SETTINGS: CompareSettings = {
   structure: DEFAULT_STRUCTURE_SETTINGS,
 };
 
+/** Names of files that are compared by structure (as trees) when both sides have one. */
+const TREE_NAME = /\.(json5?|xml)$/i;
+
 interface ComparePageProps {
   /** whether a result (or the progress towards one) is shown */
   onResultShown: (shown: boolean) => void;
@@ -52,9 +55,15 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
     // Excel files are compressed: they need more work per byte
     const limits = isWorkbookName(fileA.name) || isWorkbookName(fileB.name) ? LIMITS.xlsx : LIMITS.text;
     if (!confirmed && largest > limits.softBytes && largest <= limits.hardBytes) {
+      // JSON / XML by structure: held in memory as trees, however large (the worker falls back to text if needed)
+      const byStructure =
+        runSettings.structure.enabled &&
+        largest <= LIMITS.tree.hardBytes &&
+        TREE_NAME.test(fileA.name) &&
+        TREE_NAME.test(fileB.name);
       setLargeWarning(
         `These files are large (${formatBytes(fileA.size)} and ${formatBytes(fileB.size)}). Comparing them may take ` +
-          (limits === LIMITS.text && largest > LIMITS.text.indexBytes
+          (limits === LIMITS.text && largest > LIMITS.text.indexBytes && !byStructure
             ? 'a while; they are compared from an index of their lines, so they never have to fit into memory.'
             : 'a while and needs a lot of memory.'),
       );
