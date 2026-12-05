@@ -550,6 +550,15 @@ Rules:
   ~400 MiB. XML (M4, the same records as elements with attributes): 50 MiB per side parse ~6 s (tokenizer ~1 s
   per side, the rest building and converting), ~1.5 GiB kept (~30 bytes per byte). Hence `LIMITS.tree.hardBytes` =
   60 MiB per file: larger JSON / XML is compared as text, with the reason shown. The text soft limit (25 MiB warning) applies too; check both in a browser before the first release.
+- **Tree, real data** (a 264 MB pretty-printed JSON array of 50k records, ~126 keys each, 9.2 M values; B with 1 %
+  changed, 0.5 % removed / added; Node 24 and Chromium with the limit lifted): the heap depends on the number of
+  values far more than on bytes - ~100 bytes per value in Node, ~1,450 changes add little, and even 75k changes
+  (every record changed) only ~50 MiB. Node: parse ~6 s per side, diff ~9-11 s, ~2.2 GiB kept. Chromium: result
+  after ~20-26 s, renderer peak ~2.3-2.9 GB (heap limit ~3.5 GiB), match by key ~27 s, Structure 2 s, JSON Patch
+  ~6 s. So the 60 MiB limit is far too low for files like this, and a byte limit is the wrong measure: dense
+  minified JSON of small values has several times more values per byte. Keys are interned in `TreeBuilder` (see
+  there: -16 % heap, -37 % process memory; on the tiny records of `bench:tree` -7 % heap, parse +0.15 s per 10 MiB); interning short values (-13 % heap, +20-35 % parse time) and deriving
+  `JsonScalar.type` / `kind` from getters (-7 to -15 % heap, diff ~40-70 % slower) were measured and rejected.
 - **Table, measured** (M5; Node 24, `npm run bench:table`, six columns, every price +5 %, 1 % removed / added):
   50 MiB of CSV per side read + diff ~4.6 s by position, ~2.9 s by key (B re-sorted), ~670 MiB kept (~13 bytes per
   byte); 10 MiB ~0.5 s, ~135 MiB. Hence `LIMITS.table.hardBytes` = 100 MiB per file.
