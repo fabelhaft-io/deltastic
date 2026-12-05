@@ -95,8 +95,12 @@ for (const scheme of ['light', 'dark'] as const) {
   test.describe(`${scheme} mode`, () => {
     test.use({ colorScheme: scheme });
 
-    test('the start page', async ({ page }) => {
+    test('the start page, and the Compare button once it can run', async ({ page }) => {
       await page.goto('./');
+      await expectNoViolations(page);
+      await page.getByLabel('Original (A)').fill('one');
+      await page.getByLabel('Changed (B)').fill('two');
+      await expect(page.getByRole('button', { name: 'Compare', exact: true })).toBeEnabled();
       await expectNoViolations(page);
     });
 

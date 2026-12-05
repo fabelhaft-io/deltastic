@@ -42,7 +42,9 @@
   --hit-current: #b0b0b0;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
+  /* the main button (Compare) is --accent with --accent-fg; on hover a darker shade, with white text */
   --accent-hover: #b8003f;
+  --accent-hover-fg: #ffffff;
   --shadow: 0 1px 2px rgba(31, 35, 40, 0.06), 0 1px 3px rgba(31, 35, 40, 0.08);
 
   /* design tokens: one spacing scale, one type scale, a few radii, one control height */
@@ -97,7 +99,8 @@
   --ruler-window: rgba(180, 188, 196, 0.25);
   --hit: #4f4f4f;
   --hit-current: #666666;
-  --accent-hover: #ff4d88;
+  --accent-hover: #d6004a;
+  --accent-hover-fg: #ffffff;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
@@ -287,7 +290,7 @@ button.link:not(:disabled):hover {
 /* the text cut out of a left-to-right gradient; plain text colour where colours are forced (high contrast) */
 .wordmark {
   letter-spacing: -0.01em;
-  background: linear-gradient(90deg, var(--brand), var(--changed-b));
+  background: linear-gradient(90deg, var(--brand), var(--changed-b) 75%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -536,6 +539,26 @@ button.chip:not(:disabled):hover,
 
 button.chip:not(:disabled):hover .count {
   color: var(--hover-fg);
+}
+
+/* the main action, once it can run: in the accent (Compare; Cancel and Clear stay secondary) */
+button.primary:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+button.primary:not(:disabled):hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-hover-fg);
+}
+
+button.primary:disabled {
+  opacity: 1;
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--muted);
 }
 
 button.secondary {

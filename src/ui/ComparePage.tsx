@@ -156,6 +156,7 @@ export function ComparePage({ onResultShown }: ComparePageProps) {
         ) : (
           <button
             type="button"
+            className="primary"
             disabled={!a || !b}
             onClick={() => {
               setSheet(null);

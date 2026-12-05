@@ -453,7 +453,7 @@ Rules:
   type `--text-xs/s/m/base/l`, radii `--radius-s/m/l`, `--control-height`, `--duration`, `--shadow`. New CSS uses
   them instead of literal values; dark mode only overrides colours. Dark mode is a dark grey (`--bg` `#242424`,
   `--surface` `#2e2e2e`), not black.
-- **Brand / accent**: the wordmark is "deltastic" in a left-to-right gradient from `#ff0059` (`--brand`, both
+- **Brand / accent**: the wordmark is "deltastic" in a left-to-right gradient (blue reached at 75 %) from `#ff0059` (`--brand`, both
   modes; large bold text, so 3:1 suffices - it has 3.9:1 on white, 4.0:1 on `#242424`) to the side-B blue
   (`--changed-b`, `#1f5fa8` / `#8cbcf5`), plain `CanvasText` under `forced-colors`; no icon in the header. `#ff0059` is too
   light for small text, so the same hue comes in steps: links (`--link`) `#d6004a` / `#ff5c92` - as close to
@@ -467,7 +467,9 @@ Rules:
   both change backgrounds - check that (axe) when touching any of them.
 - **Buttons** are grey (`--button-bg`; `secondary` and chips outlined) and turn `#ff0059` with black text only on
   hover (`--hover`, 5.4:1); a pressed toggle is a darker grey, a pressed chip a `--fg` outline - so pink on a
-  button always means hover. Charts like the icicle use at most 40 % of `#ff0059` over the surface, with `--fg`
+  button means hover, with one exception: the main Compare button (`primary`) is `--accent` as soon as it can run
+  (white on `#d6004a` / black on `#ff0059`) and a darker shade on hover (`--accent-hover` `#b8003f` / `#d6004a`,
+  white text: black on `#d6004a` would be only 4:1); disabled it is grey. Charts like the icicle use at most 40 % of `#ff0059` over the surface, with `--fg`
   text. A plain `<button>` is the primary one; `secondary`, `link`, `chip`, `swap` and the others are classes. Tabs (`role="tab"`) and toggles (`aria-pressed`) are styled where they are used and
   are excluded from the primary hover / disabled rules - a plain button inside a new tab bar or segmented control
   needs the same.
