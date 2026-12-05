@@ -35,9 +35,12 @@
   --bg-b: #e0eaeb;
   --word-a: #facece;
   --word-b: #b9d0d3;
-  /* the wordmark's gradient, in the exact colours (large bold text: 3:1 is enough - 3.3:1 and 3.9:1 on white) */
+  /* the red of charts like the icicle */
   --brand: #ef5b5b;
-  --brand-b: #508991;
+  /* the wordmark's gradient: its own colours, outside the two (large bold text: 3:1 is enough - #ff0059 3.9:1,
+     #1f5fa8 6.4:1 on white) */
+  --wordmark-from: #ff0059;
+  --wordmark-to: #1f5fa8;
   --ruler-window: rgba(87, 96, 106, 0.22);
   /* search hits: grey, so they never look like a change */
   --hit: #d9d9d9;
@@ -106,6 +109,7 @@
   --hit-current: #666666;
   --accent-hover: #a74040;
   --accent-hover-fg: #ffffff;
+  --wordmark-to: #8cbcf5;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
@@ -295,7 +299,7 @@ button.link:not(:disabled):hover {
 /* the text cut out of a left-to-right gradient; plain text colour where colours are forced (high contrast) */
 .wordmark {
   letter-spacing: -0.01em;
-  background: linear-gradient(90deg, var(--brand), var(--brand-b) 75%);
+  background: linear-gradient(90deg, var(--wordmark-from), var(--wordmark-to) 75%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

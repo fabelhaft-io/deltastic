@@ -170,7 +170,7 @@ e2e/                    # Playwright tests against the production build (privacy
                         #   end); readme.shot.ts makes the README screenshots (npm run screenshots)
 docker/                 # nginx config of the Docker image (Dockerfile in the root)
 docs/screenshots/       # README images, generated
-docs/logo.svg           # the wordmark for the README (public/favicon.svg: a delta outline in the brand colour)
+docs/logo.svg           # the wordmark for the README (public/favicon.svg: a #ff0059 "d" on dark grey)
 scripts/                # build helpers (third-party licenses)
 test/fixtures/<format>/ # pairs a.* / b.* plus the expected changes
 bench/                  # generators for large synthetic files + time / memory measurements
@@ -450,22 +450,24 @@ Rules:
 - **Tokens** (`:root` in `ui/styles.css`): colours (`--bg`, `--fg`, `--muted`, `--border`, `--surface`, `--accent`
   for outlines, focus and charts, `--accent-fill` / `--accent-fill-fg` where white text sits on the red,
   `--accent-text` for other text in the red, `--link`, `--button-bg` / `--button-border` / `--button-pressed`,
-  `--hover` / `--hover-fg`, `--accent-hover` / `--accent-hover-fg`, `--brand` / `--brand-b`, the change colours,
+  `--hover` / `--hover-fg`, `--accent-hover` / `--accent-hover-fg`, `--brand` (charts), `--wordmark-from` /
+  `--wordmark-to`, the change colours,
   `--hit` / `--hit-current`), spacing `--space-1..6`, type `--text-xs/s/m/base/l`, radii `--radius-s/m/l`,
   `--control-height`, `--duration`, `--shadow`. New CSS uses them instead of literal values; dark mode only
   overrides colours. Dark mode is a dark grey (`--bg` `#242424`, `--surface` `#2e2e2e`), not black.
-- **Exact or closest passing**: the two colours are used exactly wherever no text sits on them - the wordmark,
-  `--accent` (outlines, focus, charts, bars; 3.3:1 on white, enough for non-text), the icicle, the favicon and the
-  tints below. Text on them is white, and white on `#ef5b5b` is only 3.3:1 (on `#508991` 3.9:1), so where white
+- **Exact or closest passing**: the two colours are used exactly wherever no text sits on them -
+  `--accent` (outlines, focus, charts, bars; 3.3:1 on white, enough for non-text), the icicle and the tints below. Text on them is white, and white on `#ef5b5b` is only 3.3:1 (on `#508991` 3.9:1), so where white
   text sits on the red the closest shade with 4.5:1 is used: `--accent-fill` / `--hover` `#c94c4c` (16 % black
   mixed in). Coloured text uses the closest shades with 4.5:1 on `--bg`, `--surface` and both change backgrounds:
   `--accent-text` / `--changed-a` `#b24444` / `#f38787`, `--changed-b` / `--same` `#417076` / `#85adb3`, links
   (`--link`, only on `--bg` / `--surface`) `#c24a4a` / `#f06a6a`. Shades are the exact colour mixed with black
   (light) or white (dark), so they keep its hue.
-- **Brand**: the wordmark is "deltastic" in a left-to-right gradient from `--brand` `#ef5b5b` to `--brand-b`
-  `#508991` (reached at 75 %), both modes (large bold text, so 3:1 suffices - 3.3:1 / 3.9:1 on white, 4.7:1 /
-  3.9:1 on `#242424`); plain `CanvasText` under `forced-colors`; no icon in the header. System fonts only.
-  `docs/logo.svg` is the same wordmark; the favicon a delta outline in `#ef5b5b`.
+- **Brand**: the only exception to the two colours. The wordmark is "deltastic" in a left-to-right gradient
+  from `#ff0059` (`--wordmark-from`) to blue (`--wordmark-to`, `#1f5fa8` / `#8cbcf5`, reached at 75 %), the user's
+  choice over the palette colours (large bold text, so 3:1 suffices - `#ff0059` has 3.9:1 on white, 4.0:1 on
+  `#242424`); plain `CanvasText` under `forced-colors`; no icon in the header. System fonts only. `docs/logo.svg`
+  is the same wordmark; the favicon (`public/favicon.svg`) a lowercase "d" in `#ff0059` on a dark grey (`#242424`)
+  rounded square, drawn as a circle and a stem (no font: fonts in SVG favicons are unreliable).
 - **Change colours**: `--bg-a` / `--bg-b` for changed lines, cells and list snippets; the stronger `--word-a` /
   `--word-b` for changed words and the values in the change tree. They are the exact colours mixed into the page
   background (light: red 12 % / 30 %, the paler blue 18 % / 40 %; dark: 25 % / 50 %), so they share their hue.
