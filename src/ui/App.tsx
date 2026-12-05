@@ -50,7 +50,9 @@ export function App() {
       <footer className="app-footer">
         <span>Your files never leave this browser.</span>
         <a href="#/licenses">Licenses</a>
-        <a href="https://github.com/fabelhaft-io/deltastic">Source</a>
+        <a className="repo" href="https://github.com/fabelhaft-io/deltastic">
+          github.com/fabelhaft-io/deltastic
+        </a>
       </footer>
     </div>
   );

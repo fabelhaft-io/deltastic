@@ -548,6 +548,16 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   padding-top: 1rem;
 }
 
+/* the source code: written out, in the footer's grey; the text colour (white in dark mode) under the pointer */
+.app-footer .repo {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.app-footer .repo:hover {
+  color: var(--fg);
+}
+
 /* --- compare options, warnings ----------------------------------------------------------------------------- */
 
 .options {
