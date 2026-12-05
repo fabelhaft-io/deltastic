@@ -187,6 +187,20 @@ export function TreeResult({ client, summary, names, identicalBytes, onMatchByKe
                   >
                     JSON Patch
                   </button>
+                  {(['a', 'b'] as const).map((side) => (
+                    <span key={side}>
+                      {' '}
+                      ·{' '}
+                      <button
+                        type="button"
+                        className="link"
+                        title={`${side.toUpperCase()} with only what changed: every array element with a change inside, complete, as it is in ${side.toUpperCase()}`}
+                        onClick={() => download(side === 'a' ? 'changed-a' : 'changed-b')}
+                      >
+                        Changed {side.toUpperCase()}
+                      </button>
+                    </span>
+                  ))}
                 </>
               )}
             </span>
@@ -243,6 +257,8 @@ const EXPORT_NAMES: Record<TreeExportFormat, string> = {
   json: 'changes.json',
   csv: 'changes.csv',
   patch: 'patch.json',
+  'changed-a': 'changed-elements-a.json',
+  'changed-b': 'changed-elements-b.json',
 };
 
 function optionsNote(summary: TreeSummary): string {

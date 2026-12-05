@@ -224,3 +224,52 @@ test('strips XML namespace prefixes if asked', async ({ page }) => {
   await expect(page.getByTestId('summary')).toContainText('No differences in the data');
   await expect(page.getByTestId('summary')).toContainText('Namespace prefixes are stripped.');
 });
+
+test('exports only the changed elements of A and of B, complete and in the shape of the input', async ({ page }) => {
+  const records = (rows: Array<[number, string]>) =>
+    JSON.stringify({ meta: { v: 1 }, rows: rows.map(([id, name]) => ({ id, name, tags: ['x'] })) });
+  await compareTexts(
+    page,
+    records([
+      [1, 'same'],
+      [2, 'old'],
+      [3, 'gone'],
+    ]),
+    records([
+      [1, 'same'],
+      [2, 'new'],
+      [4, 'added'],
+    ]),
+  );
+  await page.getByLabel(/^Arrays/).fill('/rows by id');
+  await page.getByLabel(/^Arrays/).press('Enter');
+  await expect(page.getByTestId('summary')).toContainText('~1 changed');
+
+  const save = async (side: 'A' | 'B') => {
+    const download = page.waitForEvent('download');
+    await page
+      .getByTestId('tree-export')
+      .getByRole('button', { name: `Changed ${side}`, exact: true })
+      .click();
+    const file = await download;
+    return { name: file.suggestedFilename(), data: JSON.parse(await readFile(await file.path(), 'utf-8')) as unknown };
+  };
+  expect(await save('A')).toEqual({
+    name: 'changed-elements-a.json',
+    data: {
+      rows: [
+        { id: 2, name: 'old', tags: ['x'] },
+        { id: 3, name: 'gone', tags: ['x'] },
+      ],
+    },
+  });
+  expect(await save('B')).toEqual({
+    name: 'changed-elements-b.json',
+    data: {
+      rows: [
+        { id: 2, name: 'new', tags: ['x'] },
+        { id: 4, name: 'added', tags: ['x'] },
+      ],
+    },
+  });
+});

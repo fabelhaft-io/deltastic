@@ -331,3 +331,84 @@ describe('JSON and CSV export', () => {
     );
   });
 });
+
+describe('changed elements export', () => {
+  const both = async (a: string, b: string, options: Partial<TreeDiffOptions> = {}) => ({
+    a: JSON.parse(await exported(a, b, 'changed-a', options)) as Json,
+    b: JSON.parse(await exported(a, b, 'changed-b', options)) as Json,
+  });
+  const byId: Partial<TreeDiffOptions> = { arrays: [{ path: '/items', mode: 'key', key: 'id' }] };
+  const doc = (items: object[], meta: object = { source: 'x' }) => JSON.stringify({ meta, items });
+
+  it('keeps every element with a change inside, complete, each side as it is - and nothing else', async () => {
+    const a = doc([
+      { id: 1, name: 'same', tags: ['a'] },
+      { id: 2, name: 'old', tags: ['a'] },
+      { id: 3, name: 'gone', tags: [] },
+    ]);
+    const b = doc([
+      { id: 1, name: 'same', tags: ['a'] },
+      { id: 2, name: 'new', tags: ['a'] },
+      { id: 4, name: 'added', tags: [] },
+    ]);
+    expect(await both(a, b, byId)).toEqual({
+      a: {
+        items: [
+          { id: 2, name: 'old', tags: ['a'] },
+          { id: 3, name: 'gone', tags: [] },
+        ],
+      },
+      b: {
+        items: [
+          { id: 2, name: 'new', tags: ['a'] },
+          { id: 4, name: 'added', tags: [] },
+        ],
+      },
+    });
+  });
+
+  it('takes the outermost element for a change deep inside, also an addition or a removal there', async () => {
+    const a = doc([
+      { id: 1, parts: [{ n: 1 }, { n: 2 }] },
+      { id: 2, parts: [] },
+      { id: 3, x: 1 },
+    ]);
+    const b = doc([{ id: 1, parts: [{ n: 1 }, { n: 20 }] }, { id: 2, parts: [{ n: 9 }] }, { id: 3 }]);
+    const result = await both(a, b, byId);
+    expect(result.a).toEqual({
+      items: [
+        { id: 1, parts: [{ n: 1 }, { n: 2 }] },
+        { id: 2, parts: [] },
+        { id: 3, x: 1 },
+      ],
+    });
+    expect(result.b).toEqual({
+      items: [{ id: 1, parts: [{ n: 1 }, { n: 20 }] }, { id: 2, parts: [{ n: 9 }] }, { id: 3 }],
+    });
+  });
+
+  it('keeps changed values outside arrays as they are, with the way to them', async () => {
+    const a = JSON.stringify({ meta: { version: 1, owner: 'x' }, items: [{ id: 1 }] });
+    const b = JSON.stringify({ meta: { version: 2, owner: 'x' }, items: [{ id: 1 }], extra: true });
+    expect(await both(a, b, byId)).toEqual({ a: { meta: { version: 1 } }, b: { meta: { version: 2 }, extra: true } });
+  });
+
+  it('gives the empty container without changes, and works on a top-level array', async () => {
+    expect(await both('[1, 2]', '[1, 2]')).toEqual({ a: [], b: [] });
+    expect(await both('[{"id": 1}, {"id": 2}]', '[{"id": 1}]')).toEqual({ a: [{ id: 2 }], b: [] });
+  });
+
+  it('keeps a moved element on both sides', async () => {
+    // a key rule reports the elements that left their order as moved: here id 2, from /1 to /0
+    const result = await both('[{"id": 1}, {"id": 2}]', '[{"id": 2}, {"id": 1}]', {
+      arrays: [{ path: '', mode: 'key', key: 'id' }],
+    });
+    expect(result).toEqual({ a: [{ id: 2 }], b: [{ id: 2 }] });
+  });
+
+  it('writes pretty JSON, numbers as compared (canonical, like the other exports)', async () => {
+    const text = await exported('{"a": [{"p": 1.50}], "k": 1}', '{"a": [{"p": 1.75}], "k": 1}', 'changed-b');
+    expect(text).toBe('{\n  "a": [\n    {\n      "p": 1.75\n    }\n  ]\n}\n');
+    expect(await exported('{"a": [{"p": 1.50}]}', '{"a": [{"p": 1.75}]}', 'changed-a')).toContain('"p": 1.5\n');
+  });
+});

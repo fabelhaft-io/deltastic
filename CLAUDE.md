@@ -356,6 +356,12 @@ How it is built:
   are not in it. JSON5's `Infinity` / `NaN`
   are written as strings. Tested by applying the patch to random documents (also with `ignoreOrder`: equal up to
   order; random keyed arrays in every unordered mode). The CSV shows paths in the document's `PathStyle`.
+  **Changed elements of A / B** ("Changed A" / "Changed B", JSON only like the patch; `changed-a` /
+  `changed-b`): that side's document pruned to what changed, pretty-printed - every array keeps only its elements with a change inside, each the
+  outermost array element on the way to a change and complete (a whole record, not its changed field); objects
+  outside arrays keep only the members leading to a change. Changed and moved elements are in both files, removed
+  ones only in A's, added ones only in B's; numbers canonical, as compared. Positional arrays pair by index, so
+  after an insertion every later element counts as changed - match by key first.
 
 ### Table diff (CSV / TSV, Excel)
 

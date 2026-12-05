@@ -14,10 +14,11 @@ import type { TreeChange, TreeDiff, TreeStats } from './diff.ts';
 
 /**
  * The changes of a structural comparison as files: JSON (every change with its full values), CSV (one row per
- * change, for spreadsheets) and JSON Patch (RFC 6902: the operations that turn A into B).
+ * change, for spreadsheets), JSON Patch (RFC 6902: the operations that turn A into B) and the changed elements of
+ * A or B (the document pruned to what changed, see `exportChangedElements`).
  */
 
-export type TreeExportFormat = 'json' | 'csv' | 'patch';
+export type TreeExportFormat = 'json' | 'csv' | 'patch' | 'changed-a' | 'changed-b';
 
 export interface TreeExportInput {
   diff: TreeDiff;
@@ -106,6 +107,10 @@ export function exportTree(input: TreeExportInput, format: TreeExportFormat): Bl
       return exportCsv(input);
     case 'patch':
       return exportPatch(input);
+    case 'changed-a':
+      return exportChangedElements(input, 'a');
+    case 'changed-b':
+      return exportChangedElements(input, 'b');
   }
 }
 
@@ -349,4 +354,134 @@ function documentPath(rootB: JsonNode, segmentsB: string[], pointerA: string | u
     container = childOf(container, segment);
   });
   return path;
+}
+
+/** What the changed-elements export keeps of a node: all of it, or only the children listed (the way to changes). */
+interface Keep {
+  whole: boolean;
+  children: Map<string, Keep>;
+}
+
+/**
+ * One side's document with only what changed, as pretty-printed JSON in the document's own shape: every array keeps
+ * only its elements with a change inside - each the outermost array element on the way to the change, complete (a
+ * whole record of `products`, not just its changed `price`) - and objects outside them keep only the members that
+ * lead to a change (a changed value there is kept as it is). An element that only one side has is only in that
+ * side's file; a changed or moved one is in both, each as it is on that side. With no changes on a side its file is
+ * the empty top-level container. Differences hidden by options are not changes, so they keep nothing.
+ */
+function exportChangedElements({ diff, rootA, rootB }: TreeExportInput, side: 'a' | 'b'): Blob {
+  const out = new Writer();
+  const root = side === 'a' ? rootA : rootB;
+  if (!root) {
+    out.write('null\n');
+    return out.blob('application/json');
+  }
+  const top: Keep = { whole: false, children: new Map() };
+  for (const change of diff.changes) {
+    const location = changeLocation(change, side);
+    if (location) {
+      keepPath(top, root, location.pointer, location.self);
+    }
+  }
+  writeKept(root, top.whole ? null : top, out);
+  out.write('\n');
+  return out.blob('application/json');
+}
+
+/**
+ * Where a change is in one side's document: the changed node itself (`self`), or, for what only the other side has,
+ * the container it would be in (which exists on this side, so only the way to it is kept).
+ */
+function changeLocation(change: TreeChange, side: 'a' | 'b'): { pointer: string; self: boolean } | null {
+  if (side === 'b') {
+    // a removal's path is B's parent plus A's key / index
+    return change.kind === 'removed'
+      ? { pointer: parentOf(change.path), self: false }
+      : { pointer: change.path, self: true };
+  }
+  const pointerA = change.pathA ?? change.path;
+  if (change.kind === 'added') {
+    // an addition's A path is A's parent plus B's key / index; the whole document added: nothing on A's side
+    return pointerA === '' ? null : { pointer: parentOf(pointerA), self: false };
+  }
+  return { pointer: pointerA, self: true };
+}
+
+/** Marks the way to a pointer; the first array element on the way, or else the node at the pointer if `self`, whole. */
+function keepPath(top: Keep, root: JsonNode, pointer: string, self: boolean): void {
+  let keep = top;
+  let node: JsonNode | undefined = root;
+  for (const segment of parsePointer(pointer)) {
+    if (keep.whole || !node) {
+      return;
+    }
+    let next = keep.children.get(segment);
+    if (!next) {
+      next = { whole: false, children: new Map() };
+      keep.children.set(segment, next);
+    }
+    if (node.type === 'array') {
+      // the element of an array that holds the change: all of it
+      next.whole = true;
+      return;
+    }
+    keep = next;
+    node = childOf(node, segment);
+  }
+  if (self) {
+    keep.whole = true;
+  }
+}
+
+/** A node as pretty-printed JSON (2 spaces), with only what `keep` lists (null: all). Iterative, for deep trees. */
+function writeKept(node: JsonNode, keep: Keep | null, out: Writer): void {
+  interface Frame {
+    node: JsonNode & { type: 'object' | 'array' };
+    keep: Keep | null;
+    indices: number[];
+    next: number;
+  }
+  const frames: Frame[] = [];
+  const segmentOf = (container: Frame['node'], index: number) =>
+    container.type === 'object' ? (container.keys[index] as string) : String(index);
+  const open = (child: JsonNode, childKeep: Keep | null) => {
+    if (child.type === 'scalar') {
+      out.write(literal(child));
+      return;
+    }
+    const length = child.type === 'object' ? child.keys.length : child.items.length;
+    const indices: number[] = [];
+    for (let index = 0; index < length; index++) {
+      if (!childKeep || childKeep.children.has(segmentOf(child, index))) {
+        indices.push(index);
+      }
+    }
+    if (indices.length === 0) {
+      out.write(child.type === 'object' ? '{}' : '[]');
+      return;
+    }
+    out.write(child.type === 'object' ? '{' : '[');
+    frames.push({ node: child, keep: childKeep, indices, next: 0 });
+  };
+  open(node, keep);
+  while (frames.length > 0) {
+    const frame = frames[frames.length - 1] as Frame;
+    const container = frame.node;
+    if (frame.next === frame.indices.length) {
+      out.write(`\n${'  '.repeat(frames.length - 1)}${container.type === 'object' ? '}' : ']'}`);
+      frames.pop();
+      continue;
+    }
+    const index = frame.indices[frame.next] as number;
+    out.write(`${frame.next === 0 ? '' : ','}\n${'  '.repeat(frames.length)}`);
+    frame.next++;
+    const childKeep = frame.keep?.children.get(segmentOf(container, index)) ?? null;
+    if (container.type === 'object') {
+      out.write(`${JSON.stringify(container.keys[index])}: `);
+      open(container.values[index] as JsonNode, childKeep?.whole ? null : childKeep);
+    } else {
+      open(container.items[index] as JsonNode, childKeep?.whole ? null : childKeep);
+    }
+  }
 }

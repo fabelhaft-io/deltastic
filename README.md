@@ -63,8 +63,10 @@ minified files are detected automatically.
 - **Analysis** - for a pattern, what its values look like (differences as a histogram, old against new, flows from
   old to new values); the structure of both files as an icicle chart and a schema side by side; statistics per
   table column; where re-ordered elements or rows went. Choosing a pattern, path or column filters the change list
-- **Change list** - one line per change (path or row and column, old value, new value), exportable as JSON, CSV or
-  - for JSON - JSON Patch (RFC 6902)
+- **Change list** - one line per change (path or row and column, old value, new value), exportable as JSON, CSV
+  or, for JSON, JSON Patch (RFC 6902)
+- **Changed elements** - for JSON, a file of A and one of B with only what changed: every record (array element)
+  with a change inside, complete, in the shape of the original document
 
 ![Two JSON files compared by structure: the change patterns "all +5.0 %" and "toys" to "games", the tree of changes and the change list](docs/screenshots/tree.png)
 
