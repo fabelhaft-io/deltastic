@@ -75,6 +75,8 @@ work is in `PLAN.md` (local, git-ignored - it may not exist in every clone).
     dissimilar, they become one delete and one insert. Before, lines were paired by position, so two unrelated files
     showed as hundreds of thousands of "modified" lines. Cost (Node, 4 M lines, 400k blocks of two lines, one edited
     and one rewritten): ~2.3 s in memory, ~4.4 s in index mode (runs of blocks are read back with one read each).
+    A work budget (about one step per character compared: 600 M for aligning, 750 M in all) caps the worst case at
+    ~4 s; after it, blocks stay paired by position. It checkpoints every 500k steps, also inside a block.
   - JSON5: **own lexer** (`core/reformat/json.ts`, shared by Reformat and the tree parser), not `json5`: it
     streams, keeps number literals exact and reports errors with line / column like the rest.
   - XML: **own tokenizer** (`core/reformat/xml.ts`, shared by Reformat, the tree parser and the Excel reader), not
@@ -123,6 +125,9 @@ npm run bench:table    # table diff of CSV records (by position, by key)
 npm run bench:xlsx     # Excel: read + diff of two workbooks (-- 100 400 for 100k and 400k rows)
 docker build -t deltastic . && docker run --rm -p 8080:8080 deltastic   # the self-hosting image (podman works too)
 ```
+
+In Git Bash on Windows, `DELTASTIC_BASE=/deltastic/ npm run build` gets the path rewritten to a Windows path: prefix
+it with `MSYS_NO_PATHCONV=1`. `npm run test:e2e` needs the same `DELTASTIC_BASE` as the build it tests.
 
 Before pushing: `npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e` - the same
 steps CI runs.
@@ -263,14 +268,14 @@ How it is built:
   builds a tree (iteratively, no recursion), sorts keys by UTF-16 code units (stable: duplicate keys stay in
   order), writes numbers in one notation exactly as decimal strings, no double conversion (`1.0`, `10e-1` -> `1`;
   `-0` -> `0`; hex -> decimal), decodes and re-encodes strings, drops comments (with a note). Canonical holds the
-  tree in memory: above `LIMITS.reformat.canonicalBytes` (25 MiB) it falls back to pretty, with a note.
+  tree in memory: above `LIMITS.reformat.canonicalBytes` (25 MB) it falls back to pretty, with a note.
 - **XML** (`core/reformat/xml.ts`): tokenizer for text, tags (quotes may contain `>`), comments, CDATA, PIs and
   declarations (DOCTYPE with an internal subset); end tags must match, nothing may stay open. One element per line,
   text-only elements on one line (text trimmed), whitespace between elements dropped. **Mixed content** (text and
   elements side by side) and `xml:space="preserve"` switch that element to raw output - written as it is up to
   its end tag. Canonical: attributes sorted (namespace declarations first), `"` quotes, character references and
   the five predefined entities decoded and re-escaped minimally (unknown entities kept), CDATA as escaped text,
-  `<a></a>` -> `<a/>`. No DTD processing, so no entity expansion (billion laughs can't happen). The tokenizer
+  `<a></a>` -> `<a/>`, line breaks normalized to LF. No DTD processing, so no entity expansion (billion laughs can't happen). The tokenizer
   (`createXmlTokenReader`) drives an `XmlHandler`: `XmlPrinter` for Reformat, `XmlTreeBuilder` for the structural
   diff; a handler reports problems with `XmlProblem`, which the reader turns into a positioned error.
 - **CSV / TSV** (`core/reformat/csv.ts`): own streaming RFC 4180 tokenizer (`CsvTokenizer`, also read by the
@@ -303,20 +308,25 @@ How it is built:
   element at a path where the name repeats **in either document** (computed over both before converting), so one
   `<item>` against two is not a type change. The order of differently named siblings is lost (on purpose). Text is
   trimmed (mixed content: pieces trimmed and joined with a space) unless `xml:space="preserve"`; references decoded,
-  unknown entities kept, CDATA is text, comments / PIs dropped, no DTD processing. Namespaces: prefixes kept as
-  written, or stripped with the `xmlns` declarations (option "XML namespaces"). Paths are shown XPath-like
+  unknown entities kept, CDATA is text, comments / PIs dropped, no DTD processing. Line breaks are normalized first
+  (XML 1.0, 2.11: CRLF / CR -> LF in text and CDATA; in attributes a line break is one space). Namespaces: prefixes
+  kept as written, or stripped with the `xmlns` declarations (option "XML namespaces"); attributes whose local
+  names collide when stripped keep their prefixes, end tags must match as written. Paths are shown XPath-like
   (`PathStyle` `xml`: `/catalog/book[2]/@id`, 1-based, `#text` as `text()`). No JSON Patch for XML.
 - **Options** (`core/normalize/tree.ts`, `TreeDiffOptions`): ignored paths (pointers, `*` = any one segment), key
   case, empty = missing (`null`, `""`, `[]`, `{}` count as absent), array rules per path (`/items by id`,
   `/tags as set`, `/rows by position`; the first match wins, `*` allowed), `ignoreOrder` (arrays without a rule are
-  sets; a key rule reports no moves; an explicit `by position` still counts order). `TreeNormalizer.hash` gives every node a
+  sets; a key rule reports no moves; an explicit `by position` still counts order). A key rule reads the key member as
+  written (ignored paths and empty = missing don't apply to it; of duplicate keys the last); with empty = missing an
+  empty last duplicate removes the member. `TreeNormalizer.hash` gives every node a
   53-bit hash under these options (objects order-independent, `set` arrays as a multiset sum), computed iteratively.
 - **Diff** (`core/diff/tree/diff.ts`): an explicit task stack, equal hashes skipped; changes come out in document
   order (B's members, then what only A has). Arrays: **position** (the sequence diff on interned element hashes;
   elements inside a replaced block are paired by index and compared in depth), **set** (multiset matching by hash;
   what is left over is paired by an identifying member if there is one - `identifyingKey` in
   `core/diff/tree/identity.ts`, presence 50 % - so a changed element is `changed`, not removed + added),
-  **key** (a map by key value; elements that keep their relative order (LIS) are not moved, the rest is `moved`).
+  **key** (a map by key value; elements that keep their relative order (LIS) are not moved, the rest is `moved`;
+  changes in B's order, then the removals).
   `exact: false` if an array hit the sequence diff's budget. Checkpoints every 4,096 pairs.
 - **View** (`core/diff/tree/view.ts`): a change tree (only paths that lead to a change; what only A has is a leaf of
   its own, never merged with B's element at the same index) with "… N unchanged" per branch; a `TreeLayout` per
@@ -339,9 +349,11 @@ How it is built:
   stats and every change with full values, one per line), CSV (number, kind, readable path, pointer, A, B, moved
   from; RFC 4180 with a BOM; values are JSON, so no cell starts a formula) and **JSON Patch** that turns A into B:
   `replace` at A paths, then `remove` last-first, then `add` first-first (B's indices, A's spelling of keys); an
-  array with moves is replaced as a whole. Differences hidden by options are not in it. JSON5's `Infinity` / `NaN`
+  array with moves is replaced as a whole, and so is an element of an unordered array (`set`, `ignoreOrder`) with an
+  addition inside, at its A path (its B index isn't its place in the patched array). Differences hidden by options
+  are not in it. JSON5's `Infinity` / `NaN`
   are written as strings. Tested by applying the patch to random documents (also with `ignoreOrder`: equal up to
-  order). The CSV shows paths in the document's `PathStyle`.
+  order; random keyed arrays in every unordered mode). The CSV shows paths in the document's `PathStyle`.
 
 ### Table diff (CSV / TSV, Excel)
 
@@ -351,23 +363,29 @@ How it is built:
   (a quoted field that never ends) falls back to the text diff with the reason; Excel: a side that isn't a
   readable workbook (or is encrypted) leaves only the byte comparison, with the reason. Excel "as text" renders the
   sheets as TSV (see "Reformat").
-- **Reading**: CSV with the shared tokenizer into a `Table` (`core/formats/csv/table.ts`; blank lines skipped). The
+- **Reading**: CSV with the shared tokenizer into a `Table` (`core/formats/csv/table.ts`; blank lines skipped; line breaks inside quoted
+  fields read as `
+`, so CRLF and LF files compare alike). The
   header row: `auto` takes the first row if at least half of its fields are filled and none looks like a number,
-  or `yes` / `no`; B follows A's decision (unless A is empty), so both sides are read alike. Excel
-  (`core/formats/xlsx/workbook.ts`): the workbook's relationships lead to the sheets, shared strings (phonetic
-  runs skipped) and the styles (`cellXfs` with a date number format, built-in 14-22 / 45-47 or a custom format
+  date or time (`looksLikeValue`), or `yes` / `no`; B follows A's decision (unless A is empty), so both sides are read alike. Excel
+  (`core/formats/xlsx/workbook.ts`): the workbook's relationships lead to the sheets, shared and inline strings
+  (phonetic runs skipped, `_xHHHH_` escapes decoded) and the styles (`cellXfs` with a date number format, built-in 14-22 / 45-47 or a custom format
   with `d m y h s` outside quotes and brackets). Cells: shared / inline strings, numbers as written, booleans as
   `TRUE` / `FALSE`, errors as written, dates as ISO (`2024-03-31`, `…T08:30:00`, `08:30:00`; 1900 and 1904
-  systems), formulas (option) as `=…` - shared formulas are shifted from their master cell (relative references
-  only, also into other sheets, not inside strings or names). Empty rows are skipped, the row numbers stay
+  systems; 1900 serials before 1900-03-01 as Excel counts them, serial 60 as Excel's `1900-02-29`; a time format
+  shows 0 as `00:00:00`, a time rounding up to midnight as `24:00:00`; numbers Excel can't show as a date -
+  negative, after 9999-12-31 - stay numbers), formulas (option) as `=…` - shared formulas are shifted from their master cell (relative references
+  and whole-column / whole-row ranges only, also into other sheets, not inside strings or names). Empty rows are skipped, the row numbers stay
   Excel's. Everything unpacked is counted against `LIMITS.xlsx.unpackBytes` (both sides together), so a zip bomb
-  or a huge sheet stops with a message.
+  or a huge sheet stops with a message - also the padding before a far-right cell (8 bytes per cell). A corrupt
+  archive (bad deflate data, a directory pointing outside the file) is a `ZipError`: the byte comparison remains.
 - **Diff** (`core/diff/table/diff.ts`, `TableDiffOptions`: key columns, ignored columns, ignore case, trim spaces):
   columns matched by name, in B's order with A-only columns after their A predecessor. Rows **by key** (a map of
   the key values; duplicates paired n-th with n-th, reported; the order doesn't count; a removed row is placed
   after the B partner of the row before it in A) or **by position** (the sequence diff on interned 53-bit row
   hashes over the compared columns, like lines; `exact: false` if it hit its budget). Changed rows are compared
-  cell by cell. The result is struct-of-arrays: merged rows (`rowA` / `rowB` / `state`) and the changed columns
+  cell by cell, and rows are compared and hashed only as far as they reach, so one value far right doesn't slow
+  every row. Ignored columns that were added or removed don't count as changes. The result is struct-of-arrays: merged rows (`rowA` / `rowB` / `state`) and the changed columns
   per row in CSR form (`cellStart` / `cellColumns`), no object per row or cell.
 - **Key suggestion** (`core/diff/table/keys.ts`): by position, if a column identifies the rows (filled in 90 %,
   unique on both sides, half of B's values in A; `id`, `sku`, `ean`, … win ties) and pairs disagree on it, or a
@@ -413,7 +431,8 @@ Besides the tree (changes only + context) and the text diff:
 - **Moves**: the array with the most moved elements of a group (or of all), or the rows matched by key that are
   off the longest run in A's order - a line per element from its position in A to its position in B (sampled to
   2,000 lines).
-- Tables: **cell heatmap** (downsampled) above the grid; a click on a column chooses its group.
+- Tables: **cell heatmap** (downsampled) above the grid; a click on a column chooses its group. Its columns share at
+  most 720 px and narrow to the available width (at least 2 px; beyond that it scrolls in its own region).
 
 Rules:
 
@@ -435,8 +454,9 @@ Rules:
   background they appear on (the red of side A is `#b24444` in light mode, `#f38787` in dark mode, for that reason). The check waits until
   running transitions end, so it sees the final colours.
 - **Keyboard**: everything clickable is a `button` or a form control; `n` / `p` step through the changes in every
-  view (`useChangeKeys`, ignored while typing in a field); the scroll areas are focusable with a label that names
-  the keys; the text view has its own cursor (see "Streaming view"); sheet tabs follow the ARIA tabs pattern (one
+  view (`useChangeKeys`, ignored while typing in a field); the scroll areas (the change lists too) are focusable with a
+  label that names the keys; a control that disappears when clicked (a fold) moves the focus to its scroll area
+  (`preventScroll`); the text view has its own cursor (see "Streaming view"); sheet tabs follow the ARIA tabs pattern (one
   tab stop, arrow keys / Home / End).
 - **Roles**: the table grid is a `role="table"` (not `grid`: it has no cell-by-cell keyboard model) with
   `aria-rowcount` / `aria-rowindex` / `aria-colindex`, since only a window of rows and columns is in the DOM;
@@ -495,8 +515,12 @@ Rules:
 - **Layout**: a top-to-bottom flow (header, slots, one full-width main button, empty page or options, result); the
   header gets compact once a result is shown (`onResultShown`). The main button is "Compare", "Cancel" while a
   comparison runs, and "Clear" (both sides and the result, back to the empty page; the options stay) while the
-  result shows exactly the current inputs - editing a side turns it back into "Compare", emptying a side ("Clear
-  text", "Remove file", deleting the text) drops the result (`changeSlot` in `ComparePage`).
+  result shows exactly the current inputs and settings - editing a side turns it back into "Compare", emptying a
+  side ("Clear text", "Remove file", deleting the text) drops the result (`changeSlot` in `ComparePage`). It is one
+  element, and a click does what it said when the pointer pressed it: pressing it leaves a text option, which may
+  re-run the comparison, so typing an option and clicking "Clear" still clears. Changing options re-runs only a
+  shown or running comparison, not a cancelled or failed one. Any slot change or swap drops the large-file
+  warning. A file dropped beside the slots is ignored (`guardFileDrops` in `App`), instead of the browser opening it.
   The headline starts over without a reload: `App` re-keys `ComparePage` (empty sides, no result, default
   options; the worker is terminated by the unmount). One breakpoint, `max-width: 40rem`: slots stack (the swap icon turns), the toolbars
   wrap. No page scrolls sideways on a phone (`e2e/start.spec.ts`): wide content lives in its own scroll region,
@@ -553,14 +577,16 @@ Rules:
 - **Reformat, measured** (M2; Node 24, `npm run bench:reformat`): 50 MiB of minified JSON pretty-printed in
   ~2 s (5.5 M lines, ~240 MiB kept), canonical ~3.5 s; XML ~2.4 s / ~3.2 s (3.2 M lines, ~160 MiB); CSV ~1.3 s
   per record or field per line, ~1.9 s aligned. Pretty-printing streams, so the text limits apply; canonical and
-  aligned CSV are limited to 25 MiB per file.
+  aligned CSV are limited to 25 MB per file.
 - **Tree, measured** (M3; Node 24, `npm run bench:tree`, records with every price +5 %, 1 % removed / added):
   50 MiB per side parse ~4.5 s (both), diff ~6 s by position (~0.9 M changes - elements after an insertion are
   paired with their neighbours, hence the key suggestion) or ~5.5 s by key with moves (~0.5 M changes), change tree
   ~2-3 s, patterns + suggestions ~1-2 s, ~1.9 GiB kept (~40 bytes per byte of JSON). 10 MiB: ~2.5 s in all,
   ~400 MiB. XML (M4, the same records as elements with attributes): 50 MiB per side parse ~6 s (tokenizer ~1 s
   per side, the rest building and converting), ~1.5 GiB kept (~30 bytes per byte). This set a 60 MiB limit per
-  file at first; it is now a value budget (next point).
+  file at first; it is now a value budget (next point). The XML parser keeps no whitespace between child elements,
+  copies long texts and frees A's parsed elements once they are converted: 50 MiB of pretty-printed XML per side,
+  parsed state -25 % (617 -> 462 MiB per side), peak with both parsed 1,234 -> 931 MiB.
 - **Tree, real data** (a 264 MB pretty-printed JSON array of 50k records, ~126 keys each, 9.2 M values; B with 1 %
   changed, 0.5 % removed / added; Node 24 and Chromium with the limit lifted): the heap depends on the number of
   values far more than on bytes - ~100 bytes per value in Node, ~1,450 changes add little, and even 75k changes
@@ -577,19 +603,19 @@ Rules:
   units** - one per value (JSON: every node; XML: every element and attribute), **5 per change** (Node: ~100-145
   bytes of heap per value, a change with its view ~750). The parsers and `diffTrees` take from it and throw a
   `BudgetError` once it is used up; the worker then compares the files as text, with the reason shown. Above
-  `hardBytes` (400 MiB per file) they are not even parsed. Chromium: the Werkzettel pair (18.4 M values, ~1,500
-  changes) ~22 s, renderer peak ~1.6 GB; dense synthetic records just under the budget (2 x 120 MB, 21.6 M values,
+  `hardBytes` (400 MB per file) they are not even parsed. Chromium: a real pair of JSON exports (18.4 M values,
+  ~1,500 changes) ~22 s, renderer peak ~1.6 GB; dense synthetic records just under the budget (2 x 120 MB, 21.6 M values,
   12k changes) ~48 s, peak ~2.2 GB; just over it (2 x 130 MB) the budget runs out while reading B, and the text
   result comes after ~54 s in all, peak ~2.3 GB. The peaks are about those of the old 60 MiB limit (50 MiB of
   dense JSON per side ~1.9 GiB). The large-file warning no longer says JSON / XML files are compared from an index
   when they are to be compared by structure.
 - **Table, measured** (M5; Node 24, `npm run bench:table`, six columns, every price +5 %, 1 % removed / added):
   50 MiB of CSV per side read + diff ~4.6 s by position, ~2.9 s by key (B re-sorted), ~670 MiB kept (~13 bytes per
-  byte); 10 MiB ~0.5 s, ~135 MiB. Hence `LIMITS.table.hardBytes` = 100 MiB per file.
+  byte); 10 MiB ~0.5 s, ~135 MiB. Hence `LIMITS.table.hardBytes` = 100 MB per file.
 - **Excel, measured** (M5; `npm run bench:xlsx`, the same records with a date column, rows by key): ~20 MiB of
   sheet XML per second (the XML tokenizer is most of it), ~1.2 bytes of heap per unpacked byte. 400k rows per side
-  (13.6 MiB files, 256 MiB unpacked): ~13 s, ~290 MiB kept. `LIMITS.xlsx`: a warning above 10 MiB per file, refused
-  above 50 MiB, and at most 500 MiB unpacked for both sides (~800k rows of six columns, ~25 s, ~600 MiB) - the
+  (13.6 MiB files, 256 MiB unpacked): ~13 s, ~290 MiB kept. `LIMITS.xlsx`: a warning above 10 MB per file, refused
+  above 50 MB, and at most 500 MB unpacked for both sides (~800k rows of six columns, ~25 s, ~600 MiB) - the
   real limit, since files compress very differently.
 - **Text, measured** (M1; Node 24 and Chromium on a desktop): in memory, two 150 MiB files: read ~2 s, diff ~6 s
   (also in the worst case, thanks to the budget), ~300 MiB kept in the worker (about one byte per byte of input for
@@ -600,24 +626,25 @@ Rules:
   common ~250 MiB), a page of rows ~1-2 ms, a search ~3 s (it reads both files again). Kept after the diff: ~9
   bytes per line plus the diff blocks (with 20 % changed the blocks dominate, ~330 MiB). Chromium: two 234 MB
   files ~7.5 s to the first rows, jumping to a change ~40 ms, a search ~4 s. Hence `LIMITS.text`: a warning above
-  25 MiB, index mode above **50 MiB**, byte comparison above **1.25 GiB** per file.
+  25 MB, index mode above **50 MB**, byte comparison above **1.25 GB** per file.
 - **Text in index mode, 1 GiB** (Chromium, limit raised from 500 MiB): two 1 GiB JSON files with ~2 KB lines (740k
   lines, ~1,500 changes) ~21 s to the result, renderer peak ~400 MiB, a search across both ~11 s. Worst case,
   two 1 GiB files of 20.5 M short lines (~50 bytes) with 20 % changed (3.3 M changes): ~36 s, rows 1.4 s later,
   search ~13 s, renderer peak ~3 GB (Node: ~30 s, ~750 MiB RSS - the typed arrays are outside the JS heap). Hence
-  1.25 GiB per file (room above 1 GiB; offsets are `Uint32`, so never above 4 GiB).
+  1.25 GB per file (room above 1 GiB; offsets are `Uint32`, so never above 4 GiB).
 
 ### Index mode
 
-Text files above `LIMITS.text.indexBytes` (50 MiB) are compared without holding their text
+Text files above `LIMITS.text.indexBytes` (50 MB) are compared without holding their text
 (`core/formats/text/indexed.ts`, `compareIndexedFiles` in `core/diff/text/compare.ts`):
 
 - **One streaming pass per file**: decoded in 1 MiB chunks with the same encoding rules as `readText` (BOM, strict
   UTF-8, windows-1252) and split by the same `LineSplitter` (with an `onLine` callback instead of keeping lines).
-  Per line only its **byte offset** (`Uint32Array`, hence files below 4 GiB; UTF-8 byte lengths are counted from
-  the decoded text - exact, since UTF-8 is decoded strictly), its line ending and a **64-bit hash of its key**
+  Per line only its **byte offset** (`Uint32Array`, hence files below 4 GiB; found in the raw bytes - CR / LF
+  bytes, UTF-16 code units - so invalid bytes decoded as U+FFFD can't shift them), its line ending and a **64-bit hash of its key**
   (`normalizeLine` with the options: whitespace, case, line endings) are kept. The final offset must equal the file
-  size, or the index throws instead of showing shifted lines.
+  size, or the index throws instead of showing shifted lines. Lines over 1 Mi characters are hashed in pieces
+  (`LongLineKey` in `core/formats/text/key.ts`, the same hash as `normalizeLine`), never joined.
 - **Interning** (`internHashes`): an open-addressing table over the hashes of both files (8 bytes per slot, at most
   70 % full); a line's id is its slot, written over the low hash lane in place, then the table is dropped. Two
   different lines with the same 64-bit hash would count as equal - about 1 in 2 million for 8 million distinct
@@ -625,13 +652,15 @@ Text files above `LIMITS.text.indexBytes` (50 MiB) are compared without holding 
 - **The diff** is the normal sequence diff on the ids; with `idCount` set, large ranges find unique lines with a
   typed array instead of a Map (also used for texts in memory).
 - **Reading back**: views get lines through `LineSource` (`core/formats/text/source.ts`): `MemoryLines` (a string
-  array) or `IndexedLines`, which reads blocks of 256 lines by their offsets (`blob.slice`, decoded and split again)
-  and keeps the last 64 blocks; `chunks()` streams all lines in ~4 MiB pieces for the search.
+  array) or `IndexedLines`, which reads blocks of up to 256 lines and 4 MiB by their offsets (`blob.slice`, decoded and split
+  again), keeps at most 64 blocks / 32 MiB and reads a line only up to 1 MiB (`READ_LIMITS`); such rows carry
+  `partial` and an estimated `cut`. `lines()` may return fewer lines than asked for; a failed read is not cached.
+  `chunks()` streams all lines in ~4 MiB pieces for the search, which sees only the first 1 MiB of a longer line.
 - **No Reformat** in index mode: a formatted text has no byte offsets in the file. Files that would be reformatted
-  stay in memory up to `LIMITS.reformat.prettyBytes` (150 MiB); above it Reformat is off with reason `too-large`
+  stay in memory up to `LIMITS.reformat.prettyBytes` (150 MB); above it Reformat is off with reason `too-large`
   and a hint. The summary has `indexed: true`, shown as a note.
 - **Not done**: a node index for JSON / XML (path, byte range, subtree hash per node). Larger JSON / XML than
-  the tree budget (or `LIMITS.tree.hardBytes`) is compared as text - in index mode above 50 MiB - which covers "what changed where" for
+  the tree budget (or `LIMITS.tree.hardBytes`) is compared as text - in index mode above 50 MB - which covers "what changed where" for
   big files; a structural index would need a streaming JSON / XML lexer that records byte ranges, and the tree diff
   would have to read subtrees back. Revisit if large structural comparisons are asked for.
 
@@ -640,6 +669,11 @@ Text files above `LIMITS.text.indexBytes` (50 MiB) are compared without holding 
 - **The worker owns the data, the UI requests pages**: lines of the text diff, children of a tree node, rows /
   columns of a table - and gets exactly that slice with its diff annotations. Scrolling, expanding and ruler jumps
   are requests. The UI keeps the visible window plus a small cache.
+- A view scrolls to the current change once per change; a new layout or a scroll never scrolls back to it.
+  Viewports and rows of the windowed lists use `overflow: clip`, never `hidden`: a hidden box is a scroll container,
+  and a focused button would scroll it out of step with the list.
+- Sizes use decimal units (`formatBytes`: 1 KB = 1,000 B, rounded before the unit is picked), like the limits and
+  file managers; byte positions read "byte N (offset N-1)".
 - **The text view** (`ui/text/TextDiffView.tsx`) is one windowed view for every size: the worker builds a
   `TextLayout` (rows of the current mode, folds, expanded blocks) and answers `rows` / `ruler` / `navigate` /
   `lineDetail`; the UI keeps a row cache per layout (a new layout id starts a new cache) and renders only the
@@ -739,15 +773,20 @@ type WorkerMessage =                                  // worker -> UI; every req
 - **Progress (and later change batches) is throttled** in one place (at most every ~100 ms, the final report is
   always sent); large results use transferables (`withTransfer(value, buffers)`).
 - A comparison is cancelled with `worker.terminate()` (frees all memory); `cancel` only stops a single request.
+  A crashed worker (an uncaught error, out of memory) is terminated as well: pending and later requests reject
+  with `crashed`, and `onCrash` shows the failure, also after a result.
   Every comparison runs in a fresh worker.
 
 ## Hosting & release
 
-- GitHub Actions (`.github/workflows/ci.yml`) on every push and pull request: lint, typecheck, unit tests, build
-  (with the license check) and the Playwright tests - all with `DELTASTIC_BASE=/deltastic/`, so the tested build
-  is the deployed one. On `main` the same `dist/` is deployed to GitHub Pages - **opt-in**: only when the
-  repository variable `DEPLOY_PAGES` is `true` (and Pages source is "GitHub Actions"). Nothing is published
-  before the app is finished and reviewed.
+- GitHub Actions (`.github/workflows/ci.yml`) on pushes to `main`, `v*` tags and pull requests: lint, typecheck,
+  unit tests, build (with the license check) and the Playwright tests - all with `DELTASTIC_BASE=/deltastic/`, so
+  the tested build is the deployed one. For a `v*` tag the same `dist/` is deployed to GitHub Pages - like the
+  Docker image, so the hosted app is always a release - and only **opt-in**: when the repository variable
+  `DEPLOY_PAGES` is `true`, Pages source is "GitHub Actions" and the `github-pages` environment allows `v*` tags
+  (by default it allows only the default branch). Nothing is published before the app is finished and reviewed.
+- Every action is pinned to a commit SHA (with `# vX.Y.Z` after it), since a tag can be moved;
+  `.github/dependabot.yml` proposes updates once a month as one pull request.
 - A **Docker image** for self-hosting (`Dockerfile`, `docker/`): the app built in a `node:24-alpine` stage (on the
   build platform - the output is the same static files for every image platform), served by
   `nginxinc/nginx-unprivileged` on port 8080 with base path `/`. nginx adds the headers a `<meta>` CSP can't
@@ -758,6 +797,11 @@ type WorkerMessage =                                  // worker -> UI; every req
   4173). It **publishes** to `ghcr.io/fabelhaft-io/deltastic` (amd64 + arm64; tags `X.Y.Z`, `X.Y`, `latest` for
   non-pre-releases) **only for a `v*` tag** - nothing is published before a release is tagged.
 - Both serve the identical build - see principle 2.
+- Before the first release: a new ghcr.io package is **private** - make it public in the package settings after
+  the first publish, or `docker run ghcr.io/fabelhaft-io/deltastic` fails for everyone else. On Pages, all project
+  sites of `fabelhaft-io` share the origin `fabelhaft-io.github.io` (storage, permissions) and Pages can't send
+  `frame-ancestors`: a custom domain gives the app its own origin. Pages from a private repository needs a paid
+  plan.
 
 ## Not now (roadmap)
 

@@ -23,8 +23,9 @@ Sheet1 / row "4711" / Stock   12  ->  0
 
 Everything - reading, parsing, comparing, rendering - happens in your browser. There is no server that receives
 your files, not even on the hosted version: it is the same static build you can run locally. The page ships a
-Content Security Policy that forbids network requests (`connect-src 'none'`), so this can be verified in the
-browser's developer tools instead of taken on trust. There is no tracking and no analytics.
+Content Security Policy that forbids sending data anywhere (fetch, XHR, WebSocket, beacons: `connect-src 'none'`)
+and loads nothing but the app's own files, so this can be verified in the browser's developer tools instead of
+taken on trust. There is no tracking and no analytics.
 
 ## Formats
 
