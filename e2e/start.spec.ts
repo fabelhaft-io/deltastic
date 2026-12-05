@@ -144,7 +144,7 @@ test('the headline starts over: empty sides, no result, default options', async 
   await expect(page.getByTestId('summary')).toBeVisible();
   await page.getByLabel('Ignore case').first().check();
 
-  await page.getByRole('link', { name: 'deltastic' }).click();
+  await page.getByRole('link', { name: 'deltastic', exact: true }).click();
   await expect(page.getByTestId('welcome')).toBeVisible();
   await expect(page.getByLabel('Original (A)')).toHaveValue('');
   await expect(page.getByLabel('Changed (B)')).toHaveValue('');
