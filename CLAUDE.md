@@ -837,6 +837,10 @@ type WorkerMessage =                                  // worker -> UI; every req
   and principle 3 rules out), named in the privacy policy's "Links" section. Not "Spende" / "donate": in Germany
   that suggests a tax-deductible donation to a charity. `.github/FUNDING.yml` is the "Sponsor" button on the
   repository page (Ko-fi; GitHub Sponsors can be added there).
+- The footer ends with **"More from fabelhaft"**, the overview of the family's tools at
+  <https://fabelhaft-io.github.io/overview/> (repo `fabelhaft-io/overview`; in every build, like the GitHub link):
+  a red button (`--accent-fill`) below the links, as wide as its text, below 48rem as wide as the page - the same
+  as in overthyme, there in its green.
 - Before the first release: a new ghcr.io package is **private** - make it public in the package settings after
   the first publish, or `docker run ghcr.io/fabelhaft-io/deltastic` fails for everyone else. On Pages, all project
   sites of `fabelhaft-io` share the origin `fabelhaft-io.github.io` (storage, permissions) and Pages can't send

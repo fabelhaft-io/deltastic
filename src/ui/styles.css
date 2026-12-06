@@ -650,9 +650,11 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
   color: var(--error);
 }
 
+/* the links in a row, the red button below them */
 .app-footer {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 1rem;
   color: var(--muted);
   font-size: 0.875rem;
@@ -677,6 +679,35 @@ button:not([class]):not([role='tab']):not([aria-pressed]):disabled {
 
 .app-footer .quiet:hover {
   color: var(--fg);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+/* the other tools: a red button below the links, as wide as its text; as wide as the page on small screens */
+.app-footer .more-from {
+  box-sizing: border-box;
+  padding: 0.6rem 1.2rem;
+  border-radius: var(--radius-m);
+  text-align: center;
+  font-weight: 600;
+  text-decoration: none;
+  background: var(--accent-fill);
+  color: var(--accent-fill-fg);
+}
+
+.app-footer .more-from:hover {
+  background: var(--accent-hover);
+  color: var(--accent-hover-fg);
+}
+
+@media (max-width: 48rem) {
+  .app-footer .more-from {
+    align-self: stretch;
+  }
 }
 
 /* --- compare options, warnings ----------------------------------------------------------------------------- */

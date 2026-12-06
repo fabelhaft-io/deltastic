@@ -206,6 +206,35 @@ test('the GitHub link opens in a new tab, without access to this page', async ({
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
+test('"More from fabelhaft" links the overview of the other tools, in a new tab: a red button below the links', async ({
+  page,
+}) => {
+  await page.goto('./');
+  const footer = page.getByRole('contentinfo');
+  const link = footer.getByRole('link', { name: 'More from fabelhaft (opens in a new tab)' });
+  const licenses = footer.getByRole('link', { name: 'Licenses', exact: true });
+  await expect(link).toHaveAttribute('href', 'https://fabelhaft-io.github.io/overview/');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(link).toHaveCSS('background-color', 'rgb(201, 76, 76)');
+    const button = await link.boundingBox();
+    const box = await footer.boundingBox();
+    const above = await licenses.boundingBox();
+    // below the links, at the footer's left edge
+    expect(button?.y).toBeGreaterThan((above?.y ?? 0) + (above?.height ?? 0));
+    expect(button?.x).toBeCloseTo(box?.x ?? 0, 0);
+    if (width === 375) {
+      // on a small screen as wide as the page
+      expect(button?.width).toBeCloseTo(box?.width ?? 0, 0);
+    } else {
+      // on a wide one as wide as its text
+      expect(button?.width).toBeLessThan(300);
+    }
+  }
+});
+
 test('any other build has no imprint, privacy policy or support link, and none of the operator data', async ({
   page,
   request,
